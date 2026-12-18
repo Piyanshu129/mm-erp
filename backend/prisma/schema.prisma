@@ -57,6 +57,7 @@ model User {
   invoices         Invoice[]
   attendanceEdits  Attendance[]
   odometerReadings OdometerReading[]
+  outsideWorks     OutsideWork[]
 
   @@map("users")
 }
@@ -479,15 +480,14 @@ model JobCardLabour {
 // invoice" any more). One per payer: CUSTOMER always, plus INSURANCE when an
 // accidental claim's estimate puts lines on the insurance company. Its
 // totals are that payer's estimate lines (estimates.service.ts#syncBills).
-// invoiceNumber follows the same derive-from-own-id pattern as Item/Job
-// Card. taxRate/taxAmount are unused.
+// A bill has no number of its own: it is known by its estimate's number.
+// (The tax invoice number is made by hand on the estimate.) taxRate/taxAmount are unused.
 // Payments are one InvoicePayment row each (so the history is kept);
 // paymentAmount is their running total, kept in step in the same
 // transaction as every payment. Pending/Partial/Paid is computed from
 // paymentAmount vs totalAmount, never stored.
 model Invoice {
   id            Int      @id @default(autoincrement())
-  invoiceNumber String   @unique @map("invoice_number")
   jobCardId     Int      @map("job_card_id")
   jobCard       JobCard  @relation(fields: [jobCardId], references: [id])
   payer         String   @default("CUSTOMER") // CUSTOMER | INSURANCE
@@ -512,6 +512,28 @@ model Invoice {
 // A record of every admin change to a recorded payment — customer
 // (INVOICE) or supplier (SUPPLIER) — with the values before and after
 // (after is null for a deletion), who made it and when. Never edited.
+// Money received for work done without a job card (a jump start, an
+// electrical fault...). No bill or stock behind it.
+model OutsideWork {
+  id            Int      @id @default(autoincrement())
+  workDate      DateTime @map("work_date")
+  description   String
+  customerName  String?  @map("customer_name")
+  mobile        String?
+  vehicleNumber String?  @map("vehicle_number")
+  amount        Decimal  @db.Decimal(12, 2)
+  paymentMode   String?  @map("payment_mode")
+  reference     String?
+  receivedBy    String?  @map("received_by")
+  notes         String?
+  createdById   Int      @map("created_by_id")
+  createdBy     User     @relation(fields: [createdById], references: [id])
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([workDate])
+  @@map("outside_works")
+}
+
 model PaymentAudit {
   id          Int      @id @default(autoincrement())
   paymentKind String   @map("payment_kind") // INVOICE | SUPPLIER
@@ -645,6 +667,9 @@ model SalaryPayment {
   absentDays          Int       @map("absent_days")
   leaveDays           Int       @map("leave_days")
   halfDays            Int       @default(0) @map("half_days")
+  // Days the net salary pays for (present, half days, paid leave). Empty on
+  // salaries calculated before pay was worked out this way.
+  paidDays            Decimal?  @map("paid_days") @db.Decimal(5, 1)
   // Leave balance: what carried in from the previous month, and what's
   // left to carry into the next (see salary.service.ts#leaveBalanceFor).
   // Stored with the salary so a later attendance correction can't change

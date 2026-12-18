@@ -6,19 +6,18 @@ function daysInMonth(month: number, year: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-// Salary policy: the employee's monthly salary is the gross figure
-// regardless of attendance. Net pay deducts one day's pay (monthlySalary /
-// days-in-month) for every absent day, half a day's pay for every half day,
-// and a day's pay for every leave day beyond the leave available this month
-// — the month's allowance plus the unused leave carried in from earlier
-// months (openingLeave). Present days and leave within what's available are
-// fully paid. Then any advances given against this month's salary come off.
+// Salary policy: net pay = gross monthly salary ÷ days in the month × days
+// paid for − advances given against this month. The days paid for are the
+// days marked Present, half of each Half day, and leave within what's
+// available — the month's allowance plus the unused leave carried in from
+// earlier months (openingLeave). Absent days, extra leave and days nobody
+// marked (weekly offs included) are not paid.
 export function calculateSalary(
   monthlySalary: number,
   monthlyLeaveAllowance: number,
   month: number,
   year: number,
-  absentDays: number,
+  presentDays: number,
   leaveDays: number,
   advances = 0,
   halfDays = 0,
@@ -27,10 +26,11 @@ export function calculateSalary(
   const totalDays = daysInMonth(month, year);
   const perDayRate = monthlySalary / totalDays;
   const leave = leaveAfterMonth(openingLeave, monthlyLeaveAllowance, leaveDays);
-  const deductionDays = absentDays + halfDays * 0.5 + leave.unpaid;
+  const paidDays = presentDays + halfDays * 0.5 + (leaveDays - leave.unpaid);
   const grossSalary = monthlySalary;
-  const netSalary = Math.max(0, round2(grossSalary - deductionDays * perDayRate - advances));
-  return { grossSalary, netSalary, perDayRate, deductionDays, unpaidLeaveDays: leave.unpaid, closingLeave: leave.closing };
+  // Multiplied before dividing, so a full month comes to exactly the gross.
+  const netSalary = Math.max(0, round2((grossSalary * paidDays) / totalDays - advances));
+  return { grossSalary, netSalary, perDayRate, paidDays, unpaidLeaveDays: leave.unpaid, closingLeave: leave.closing };
 }
 
 // One month of the leave balance: what's available (carried in + this
@@ -149,12 +149,12 @@ export async function calculateMonthlySalary(employeeId: number, month: number, 
     advancesForSalaryMonth(employeeId, month, year),
     leaveBalanceFor(employeeId, month, year),
   ]);
-  const { grossSalary, netSalary, closingLeave } = calculateSalary(
+  const { grossSalary, netSalary, paidDays, closingLeave } = calculateSalary(
     Number(employee.monthlySalary),
     employee.monthlyLeaveAllowance,
     month,
     year,
-    absentDays,
+    presentDays,
     leaveDays,
     advanceDeduction,
     halfDays,
@@ -165,6 +165,7 @@ export async function calculateMonthlySalary(employeeId: number, month: number, 
     halfDays,
     absentDays,
     leaveDays,
+    paidDays,
     grossSalary,
     advanceDeduction,
     netSalary,

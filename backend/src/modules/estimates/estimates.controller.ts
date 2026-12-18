@@ -35,7 +35,11 @@ export async function list(req: Request, res: Response) {
   const payment = (estimatesService.ESTIMATE_PAYMENT_FILTERS as readonly string[]).includes(String(req.query.payment))
     ? (req.query.payment as estimatesService.EstimatePaymentFilter)
     : undefined;
-  const { total, estimates } = await estimatesService.listEstimates(page, q, payment);
+  const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
+  const { total, estimates } = await estimatesService.listEstimates(page, q, payment, {
+    from: day(req.query.from),
+    to: day(req.query.to),
+  });
   res.json({ estimates, total, page: page.page, pageSize: page.pageSize });
 }
 

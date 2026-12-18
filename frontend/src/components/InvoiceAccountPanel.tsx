@@ -22,7 +22,6 @@ export interface InvoiceAccount {
 
 interface AccountInvoice {
   id: number;
-  invoiceNumber: string;
   invoiceDate: string;
   totalAmount: string;
   paymentAmount: string;
@@ -49,14 +48,13 @@ export interface InvoicePaymentRow {
   createdBy: { name: string };
   invoice?: {
     id: number;
-    invoiceNumber: string;
-    jobCard: { vehicle: { registrationNumber: string }; estimate?: { id: number; estimateNumber: string } | null };
+    jobCard: { jobCardNumber?: string; vehicle: { registrationNumber: string }; estimate?: { id: number; estimateNumber: string } | null };
   };
 }
 
 // A bill is shown as its estimate — number and page — where there is one.
-function billNumber(i: { invoiceNumber: string; jobCard: { estimate?: { estimateNumber: string } | null } }): string {
-  return i.jobCard.estimate?.estimateNumber ?? i.invoiceNumber;
+function billNumber(i: { jobCard: { jobCardNumber?: string; estimate?: { estimateNumber: string } | null } }): string {
+  return i.jobCard.estimate?.estimateNumber ?? i.jobCard.jobCardNumber ?? "";
 }
 function billHref(i: { id: number; jobCard: { estimate?: { id: number } | null } }): string {
   return i.jobCard.estimate ? `/dashboard/estimates/${i.jobCard.estimate.id}` : `/dashboard/invoices/${i.id}`;

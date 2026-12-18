@@ -11,7 +11,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { formatINR } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { Input, Label } from "@/components/ui/Input";
 import { Table, Th, Td, Tr } from "@/components/ui/Table";
 import { Badge, PaymentStatusBadge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -60,13 +60,18 @@ function EstimatesPageContent() {
   // The estimate whose WhatsApp payment reminder is open.
   const [remindId, setRemindId] = useState<number | null>(null);
 
-  async function load(nextPage: number, search: string, paymentFilter: PaymentFilter = payment) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  async function load(nextPage: number, search: string, paymentFilter: PaymentFilter = payment, dates = { from, to }) {
     setError(null);
     if (nextPage === 1) setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(nextPage), pageSize: String(PAGE_SIZE) });
       if (search) params.set("q", search);
       if (paymentFilter) params.set("payment", paymentFilter);
+      if (dates.from) params.set("from", dates.from);
+      if (dates.to) params.set("to", dates.to);
       const body = await apiFetch(`/estimates?${params}`);
       setRows((prev) => (nextPage === 1 ? body.estimates : [...prev, ...body.estimates]));
       setTotal(body.total);
@@ -93,6 +98,12 @@ function EstimatesPageContent() {
     load(1, query, next);
   }
 
+  function changeDates(next: { from: string; to: string }) {
+    setFrom(next.from);
+    setTo(next.to);
+    load(1, query, payment, next);
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -106,6 +117,22 @@ function EstimatesPageContent() {
           <Search className="h-4 w-4" /> Search
         </Button>
       </form>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <Label>From date</Label>
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => changeDates({ from: e.target.value, to })} />
+        </div>
+        <div>
+          <Label>To date</Label>
+          <Input type="date" value={to} min={from || undefined} onChange={(e) => changeDates({ from, to: e.target.value })} />
+        </div>
+        {(from || to) && (
+          <Button type="button" variant="secondary" onClick={() => changeDates({ from: "", to: "" })}>
+            Clear dates
+          </Button>
+        )}
+      </div>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Payment">
         {PAYMENT_FILTERS.map((f) => (
@@ -134,7 +161,7 @@ function EstimatesPageContent() {
           icon={Receipt}
           title="No estimates found"
           description={
-            query || payment ? "Try a different search or filter." : "An estimate is made from a job card, or when the job card is closed."
+            query || payment || from || to ? "Try a different search or filter." : "An estimate is made from a job card, or when the job card is closed."
           }
         />
       ) : (

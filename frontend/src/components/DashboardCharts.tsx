@@ -8,6 +8,7 @@ export interface SeriesPoint {
   purchases: number;
   estimates: number;
   sales: number;
+  received: number;
   profit: number;
 }
 
@@ -168,14 +169,14 @@ function BarChart({
 }
 
 // Admin dashboard graphs for the chosen period: purchases (stock and
-// expenses), estimates, and profit (sales billed on closed job cards − purchases).
+// expenses), estimates, and profit (payments received − purchases & expenses).
 export function DashboardCharts({ series, periodLabel }: { series: SeriesPoint[]; periodLabel: string }) {
   const sum = (f: (p: SeriesPoint) => number) => series.reduce((t, p) => t + f(p), 0);
   return (
     <div>
       <h2 className="mb-3 text-sm font-semibold text-gray-500">{periodLabel}</h2>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <BarChart title="Purchases" total={sum((p) => p.purchases)} points={series} value={(p) => p.purchases} colorFor={() => COLORS.purchases} note="Stock + expenses" />
+        <BarChart title="Purchases" total={sum((p) => p.purchases)} points={series} value={(p) => p.purchases} colorFor={() => COLORS.purchases} note="Stock, non-inventory + expenses" />
         <BarChart title="Estimates" total={sum((p) => p.estimates)} points={series} value={(p) => p.estimates} colorFor={() => COLORS.estimates} note="Value of estimates made" />
         <BarChart
           title="Profit"
@@ -183,7 +184,7 @@ export function DashboardCharts({ series, periodLabel }: { series: SeriesPoint[]
           points={series}
           value={(p) => p.profit}
           colorFor={(v) => (v < 0 ? COLORS.profitDown : COLORS.profitUp)}
-          note="Sales (closed job cards) − purchases & expenses"
+          note="Payments received − purchases & expenses"
         />
       </div>
     </div>

@@ -27,7 +27,7 @@ export async function listInvoices(page: PageParams, q: string | undefined) {
   const where = q
     ? {
         OR: [
-          { invoiceNumber: { contains: q, mode: "insensitive" as const } },
+          { jobCard: { estimate: { estimateNumber: { contains: q, mode: "insensitive" as const } } } },
           { jobCard: { jobCardNumber: { contains: q, mode: "insensitive" as const } } },
           { jobCard: { vehicle: { registrationNumber: { contains: q.toUpperCase() } } } },
         ],
@@ -144,8 +144,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 // How a bill is named to staff: by its estimate number (the estimate is the
 // bill), the insurance company's one marked as such.
-function billNameOf(invoice: { invoiceNumber: string; payer: string; jobCard: { estimate: { estimateNumber: string } | null } }) {
-  const number = invoice.jobCard.estimate?.estimateNumber ?? invoice.invoiceNumber;
+function billNameOf(invoice: { payer: string; jobCard: { jobCardNumber?: string; estimate: { estimateNumber: string } | null } }) {
+  const number = invoice.jobCard.estimate?.estimateNumber ?? invoice.jobCard.jobCardNumber ?? "this job card";
   return invoice.payer === "INSURANCE" ? `the insurance bill on ${number}` : `bill ${number}`;
 }
 
@@ -365,7 +365,6 @@ export async function accountDetail(kind: "customer" | "vehicle", id: number) {
       where: invoiceWhere,
       select: {
         id: true,
-        invoiceNumber: true,
         invoiceDate: true,
         totalAmount: true,
         paymentAmount: true,
@@ -386,7 +385,6 @@ export async function accountDetail(kind: "customer" | "vehicle", id: number) {
         invoice: {
           select: {
             id: true,
-            invoiceNumber: true,
             jobCard: {
               select: { vehicle: { select: { registrationNumber: true } }, estimate: { select: { id: true, estimateNumber: true } } },
             },

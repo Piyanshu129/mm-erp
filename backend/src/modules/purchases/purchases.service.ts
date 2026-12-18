@@ -11,13 +11,17 @@ import { recordSupplierPaymentTx, SupplierPaymentInput } from "../suppliers/supp
 // stock implications at all.
 export const INVENTORY_ITEM_TYPES = ["SPARE_PART", "PAINT", "TOOL", "ELECTRICAL", "SETTINGS_ADJUSTMENTS"] as const;
 export const EXPENSE_ITEM_TYPES = ["TRAVEL", "PETROL", "FOOD", "RENT", "BILLS_UTILITIES", "OTHERS"] as const;
-export const PURCHASE_ITEM_TYPES = [...INVENTORY_ITEM_TYPES, ...EXPENSE_ITEM_TYPES] as const;
-export const PURCHASE_CATEGORIES = ["INVENTORY", "EXPENSE"] as const;
+// Consumables such as paint, thinner or polish: bought and paid for, but not
+// counted in stock. The item's name is typed in by hand (the description).
+export const NON_INVENTORY_ITEM_TYPES = ["NON_INVENTORY"] as const;
+export const PURCHASE_ITEM_TYPES = [...INVENTORY_ITEM_TYPES, ...NON_INVENTORY_ITEM_TYPES, ...EXPENSE_ITEM_TYPES] as const;
+export const PURCHASE_CATEGORIES = ["INVENTORY", "NON_INVENTORY", "EXPENSE"] as const;
 
 export type PurchaseItemType = (typeof PURCHASE_ITEM_TYPES)[number];
 
 // Types kept for older purchases but no longer offered for new ones.
-export const RETIRED_ITEM_TYPES: readonly string[] = ["SETTINGS_ADJUSTMENTS"];
+// Old entries of these stay as they are; no new ones.
+export const RETIRED_ITEM_TYPES: readonly string[] = ["SETTINGS_ADJUSTMENTS", "PAINT"];
 export type PurchaseCategory = (typeof PURCHASE_CATEGORIES)[number];
 
 export interface NewItemInput {
@@ -71,8 +75,25 @@ export function isInventoryType(itemType: string): boolean {
   return (INVENTORY_ITEM_TYPES as readonly string[]).includes(itemType);
 }
 
+export function isNonInventoryType(itemType: string): boolean {
+  return (NON_INVENTORY_ITEM_TYPES as readonly string[]).includes(itemType);
+}
+
 export function categoryOf(itemType: string): PurchaseCategory {
-  return isInventoryType(itemType) ? "INVENTORY" : "EXPENSE";
+  if (isInventoryType(itemType)) return "INVENTORY";
+  return isNonInventoryType(itemType) ? "NON_INVENTORY" : "EXPENSE";
+}
+
+const TYPES_BY_CATEGORY: Record<PurchaseCategory, readonly string[]> = {
+  INVENTORY: INVENTORY_ITEM_TYPES,
+  NON_INVENTORY: NON_INVENTORY_ITEM_TYPES,
+  EXPENSE: EXPENSE_ITEM_TYPES,
+};
+
+function retiredMessage(itemType: string): string {
+  return itemType === "PAINT"
+    ? "Paint is no longer an inventory type — enter it under Non-Inventory Items"
+    : "Settings & Adjustments is no longer a purchase type — choose another";
 }
 
 export interface PurchaseFilters {
@@ -97,6 +118,7 @@ export function monthRange(month: string): DateRange {
 export interface PurchaseTotals {
   byType: Record<string, { count: number; total: number }>;
   inventoryTotal: number;
+  nonInventoryTotal: number;
   expenseTotal: number;
   total: number;
 }
@@ -121,11 +143,13 @@ export async function purchaseTotals(range?: DateRange, itemId?: number): Promis
     GROUP BY item_type
   `;
 
-  const totals: PurchaseTotals = { byType: {}, inventoryTotal: 0, expenseTotal: 0, total: 0 };
+  const totals: PurchaseTotals = { byType: {}, inventoryTotal: 0, nonInventoryTotal: 0, expenseTotal: 0, total: 0 };
   for (const row of rows) {
     const total = Number(row.total);
     totals.byType[row.item_type] = { count: Number(row.count), total };
-    if (isInventoryType(row.item_type)) totals.inventoryTotal += total;
+    const category = categoryOf(row.item_type);
+    if (category === "INVENTORY") totals.inventoryTotal += total;
+    else if (category === "NON_INVENTORY") totals.nonInventoryTotal += total;
     else totals.expenseTotal += total;
     totals.total += total;
   }
@@ -144,7 +168,7 @@ export async function listPurchases(page: PageParams, filters: PurchaseFilters =
   if (filters.itemType) {
     where.itemType = filters.itemType;
   } else if (filters.category) {
-    where.itemType = { in: [...(filters.category === "INVENTORY" ? INVENTORY_ITEM_TYPES : EXPENSE_ITEM_TYPES)] };
+    where.itemType = { in: [...TYPES_BY_CATEGORY[filters.category]] };
   }
 
   const [total, purchases, summary] = await Promise.all([
@@ -167,7 +191,7 @@ function validateLine(line: PurchaseLineInput, label: string) {
     throw new ConflictError(`${label}: invalid item type ${line.itemType}`);
   }
   if (RETIRED_ITEM_TYPES.includes(line.itemType)) {
-    throw new ConflictError(`${label}: Settings & Adjustments is no longer a purchase type — choose another`);
+    throw new ConflictError(`${label}: ${retiredMessage(line.itemType)}`);
   }
   if (isInventoryType(line.itemType)) {
     if (!line.itemId && !line.newItem) {
@@ -179,6 +203,8 @@ function validateLine(line: PurchaseLineInput, label: string) {
     if (line.sellingPrice != null && line.sellingPrice < line.purchaseCost) {
       throw new ConflictError(`${label}: MRP cannot be lower than purchase cost`);
     }
+  } else if (isNonInventoryType(line.itemType)) {
+    if (!line.description) throw new ConflictError(`${label}: enter the item name`);
   } else if (!line.description) {
     throw new ConflictError(`${label}: ${line.itemType.toLowerCase()} purchases must have a description`);
   }
@@ -191,17 +217,19 @@ function validateLine(line: PurchaseLineInput, label: string) {
 // its own id, same as the Items page), (b) records the purchase with the
 // next sticker range for that item (1.1–1.10, then 1.11… on the next
 // purchase), and (c) adds the quantity to the item's stock. An expense line
-// (Travel/Petrol/Food/Others) just records the cost — no item, no stock.
+// (Travel/Petrol/Food/Others) just records the cost — no item, no stock. A
+// non-inventory line (paint, thinner...) records its name, quantity and
+// cost per unit — no item and no stock either.
 export async function createPurchaseEntry(input: PurchaseEntryInput) {
   if (input.lines.length === 0) {
     throw new ConflictError("Add at least one item to the purchase");
   }
   input.lines.forEach((line, i) => validateLine(line, `Item ${i + 1}`));
 
-  // Parts, paint and tools are bought from a supplier and go on their
+  // Parts and tools are bought from a supplier and go on their
   // account; an expense-only entry doesn't need one.
   if (!input.supplierId && input.lines.some((line) => isInventoryType(line.itemType))) {
-    throw new ConflictError("Choose a supplier — spare parts, paint and tools must come from a supplier");
+    throw new ConflictError("Choose a supplier — spare parts and tools must come from a supplier");
   }
 
   // A purchase date is a calendar date, stored at midnight UTC (that's what
@@ -270,7 +298,7 @@ export async function createPurchaseEntry(input: PurchaseEntryInput) {
           itemType: line.itemType,
           itemId,
           description: inventory ? undefined : line.description,
-          quantity: inventory ? line.quantity : 1,
+          quantity: inventory || isNonInventoryType(line.itemType) ? line.quantity : 1,
           purchaseCost: line.purchaseCost,
           sellingPrice: inventory ? line.sellingPrice : undefined,
           billUrl: input.billUrl,
@@ -342,14 +370,16 @@ export async function updatePurchase(id: number, input: PurchaseUpdateInput) {
 
     const itemType = input.itemType ?? (purchase.itemType as PurchaseItemType);
     if (categoryOf(itemType) !== categoryOf(purchase.itemType)) {
-      throw new ConflictError("A purchase can't move between Inventory and Miscellaneous — pick a type in the same group");
+      throw new ConflictError(
+        "A purchase can't move between Inventory, Non-Inventory and Miscellaneous — pick a type in the same group"
+      );
     }
     if (itemType !== purchase.itemType && RETIRED_ITEM_TYPES.includes(itemType)) {
-      throw new ConflictError("Settings & Adjustments is no longer a purchase type — choose another");
+      throw new ConflictError(retiredMessage(itemType));
     }
 
     const supplierId = input.supplierId === undefined ? purchase.supplierId : input.supplierId;
-    if (inventory && !supplierId) throw new ConflictError("Spare parts, paint and tools must come from a supplier");
+    if (inventory && !supplierId) throw new ConflictError("Spare parts and tools must come from a supplier");
     if (supplierId && supplierId !== purchase.supplierId) {
       const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
       if (!supplier) throw new NotFoundError("Supplier not found");
@@ -366,10 +396,18 @@ export async function updatePurchase(id: number, input: PurchaseUpdateInput) {
     if (sellingPrice != null && sellingPrice < purchaseCost) throw new ConflictError("MRP cannot be lower than purchase cost");
 
     const description = inventory ? null : (input.description ?? purchase.description ?? "").trim();
-    if (!inventory && !description) throw new ConflictError("Enter what the expense was for");
+    const nonInventory = isNonInventoryType(purchase.itemType);
+    if (!inventory && !description) {
+      throw new ConflictError(nonInventory ? "Enter the item name" : "Enter what the expense was for");
+    }
 
     let quantity = purchase.quantity;
     let stickerTo = purchase.stickerTo;
+    // No stock behind a non-inventory line: its quantity just changes.
+    if (nonInventory && input.quantity !== undefined) {
+      quantity = roundQty(input.quantity);
+      if (!(quantity > 0)) throw new ConflictError("Quantity must be more than 0");
+    }
     if (inventory && input.quantity !== undefined && roundQty(input.quantity) !== purchase.quantity) {
       quantity = roundQty(input.quantity);
       if (!(quantity > 0)) throw new ConflictError("Quantity must be more than 0");

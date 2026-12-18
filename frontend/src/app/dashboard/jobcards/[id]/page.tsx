@@ -40,6 +40,8 @@ import { TrialAgreement } from "@/components/TrialAgreement";
 import { JOB_TYPE_LABELS } from "@/lib/jobTypes";
 import { formatINR } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
+import { AdminDeleteButton } from "@/components/AdminDeleteButton";
+import { deleteJobCardText } from "@/lib/jobCardStatus";
 import { hasPermission } from "@/lib/permissions";
 import { PAYMENT_MODES, modeLabel } from "@/components/InvoiceAccountPanel";
 
@@ -144,7 +146,6 @@ interface JobCardDetail {
   // company's on an accidental claim.
   invoices?: {
     id: number;
-    invoiceNumber: string;
     payer: "CUSTOMER" | "INSURANCE";
     discount: string;
     totalAmount: string;
@@ -720,6 +721,14 @@ function JobCardDetailPageContent() {
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <JobCardStatusBadge status={jobCard.status} label={STATUS_LABELS[jobCard.status]} />
+          {user?.role === "ADMIN" && (
+            <AdminDeleteButton
+              url={`/job-cards/${id}`}
+              confirmText={deleteJobCardText(jobCard.jobCardNumber, jobCard.vehicle.registrationNumber)}
+              onError={setActionError}
+              onDeleted={() => router.replace("/dashboard/jobcards")}
+            />
+          )}
           {jobCard.jobType && <Badge tone="blue">{JOB_TYPE_LABELS[jobCard.jobType] ?? jobCard.jobType}</Badge>}
           {jobCard.jobType === "ACCIDENTAL_CLAIM" && (jobCard.insuranceCompany || jobCard.claimNumber) && (
             <span className="text-sm text-gray-600">

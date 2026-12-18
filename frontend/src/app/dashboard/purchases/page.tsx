@@ -13,12 +13,14 @@ import { AssetLink } from "@/components/AuthedMedia";
 import { fmtQty, formatINR, todayISO } from "@/lib/format";
 import {
   INVENTORY_TYPES,
+  NON_INVENTORY_TYPES,
   EXPENSE_TYPES,
   TYPE_LABELS,
   CATEGORY_LABELS,
   PurchaseCategory,
   PurchaseTotals,
   isInventoryType,
+  isNonInventoryType,
   categoryOf,
   typesIn,
   selectableTypes,
@@ -195,7 +197,7 @@ function emptyLine(itemType: string): LineDraft {
 
 function lineTotal(line: LineDraft): number {
   const cost = Number(line.purchaseCost) || 0;
-  return isInventoryType(line.itemType) ? cost * (Number(line.quantity) || 0) : cost;
+  return categoryOf(line.itemType) !== "EXPENSE" ? cost * (Number(line.quantity) || 0) : cost;
 }
 
 // Best match first: exact name, then name starts with the query, then a word
@@ -326,12 +328,13 @@ function LineEditor({
   onRemove: () => void;
 }) {
   const inventory = isInventoryType(line.itemType);
+  const nonInventory = isNonInventoryType(line.itemType);
 
   return (
     <div className="space-y-3 rounded-md border border-gray-200 p-3 sm:p-4">
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-gray-900">
-          {inventory ? "Item" : "Expense"} {index + 1}
+          {category === "EXPENSE" ? "Expense" : "Item"} {index + 1}
         </p>
         <div className="flex items-center gap-3">
           <span className="text-sm text-gray-600">Line total: {formatINR(lineTotal(line))}</span>
@@ -348,17 +351,37 @@ function LineEditor({
         </div>
       </div>
 
-      <Field label={inventory ? "Item type" : "Expense type"}>
-        <Select value={line.itemType} onChange={(e) => onChange({ itemType: e.target.value })}>
-          {selectableTypes(category, line.itemType).map((t) => (
-            <option key={t} value={t}>
-              {TYPE_LABELS[t]}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {!nonInventory && (
+        <Field label={inventory ? "Item type" : "Expense type"}>
+          <Select value={line.itemType} onChange={(e) => onChange({ itemType: e.target.value })}>
+            {selectableTypes(category, line.itemType).map((t) => (
+              <option key={t} value={t}>
+                {TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
 
-      {inventory ? (
+      {nonInventory ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <Field label="Item name" hint="e.g. Paint, Thinner, Polish" className="sm:col-span-2">
+            <Input value={line.description} onChange={(e) => onChange({ description: e.target.value })} />
+          </Field>
+          <Field label="Quantity">
+            <Input type="number" min={0.001} step="0.001" value={line.quantity} onChange={(e) => onChange({ quantity: e.target.value })} />
+          </Field>
+          <Field label="Cost (per unit)">
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              value={line.purchaseCost}
+              onChange={(e) => onChange({ purchaseCost: e.target.value })}
+            />
+          </Field>
+        </div>
+      ) : inventory ? (
         <>
           <div className="flex gap-4 text-sm text-gray-700">
             <label className="flex items-center gap-1.5">
@@ -516,6 +539,9 @@ function lineProblem(line: LineDraft): string | null {
     if (line.sellingPrice !== "" && Number(line.sellingPrice) < Number(line.purchaseCost)) {
       return "MRP cannot be lower than purchase cost";
     }
+  } else if (isNonInventoryType(line.itemType)) {
+    if (!line.description.trim()) return "enter the item name";
+    if (!(Number(line.quantity) > 0)) return "quantity must be more than 0 (e.g. 1, 2.5)";
   } else if (!line.description.trim()) {
     return "enter a description";
   }
@@ -537,6 +563,7 @@ function PurchaseEditRow({
   onSaved: () => Promise<void>;
 }) {
   const inventory = isInventoryType(purchase.itemType);
+  const nonInventory = isNonInventoryType(purchase.itemType);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseDate, setPurchaseDate] = useState(purchase.purchaseDate.slice(0, 10));
   const [itemType, setItemType] = useState(purchase.itemType);
@@ -558,7 +585,7 @@ function PurchaseEditRow({
   async function save(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (inventory && !(Number(quantity) > 0)) return setError("Quantity must be more than 0");
+    if ((inventory || nonInventory) && !(Number(quantity) > 0)) return setError("Quantity must be more than 0");
     if (rate.trim() === "" || Number(rate) < 0) return setError("Enter the rate");
     setSaving(true);
     try {
@@ -570,7 +597,7 @@ function PurchaseEditRow({
           supplierId: supplierId ? Number(supplierId) : null,
           ...(inventory
             ? { quantity: Number(quantity), sellingPrice: mrp.trim() === "" ? null : Number(mrp) }
-            : { description: description.trim() }),
+            : { description: description.trim(), ...(nonInventory ? { quantity: Number(quantity) } : {}) }),
           purchaseCost: Number(rate),
           remarks: remarks.trim() || null,
         }),
@@ -639,11 +666,17 @@ function PurchaseEditRow({
             ) : (
               <>
                 <div className="col-span-2">
-                  <Label>Description</Label>
+                  <Label>{nonInventory ? "Item name" : "Description"}</Label>
                   <Input value={description} onChange={(e) => setDescription(e.target.value)} />
                 </div>
+                {nonInventory && (
+                  <div>
+                    <Label>Quantity</Label>
+                    <Input type="number" min={0.001} step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+                  </div>
+                )}
                 <div>
-                  <Label>Amount</Label>
+                  <Label>{nonInventory ? "Rate (per unit)" : "Amount"}</Label>
                   <Input type="number" min={0} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} />
                 </div>
               </>
@@ -878,6 +911,8 @@ function PurchasesPageContent() {
     setFormError(null);
 
     const inventory = category === "INVENTORY";
+    // Non-inventory items can be bought from a supplier too, but don't need one.
+    const onAccount = category !== "EXPENSE";
     if (inventory && !selectedSupplier) {
       setFormError("Search and select a supplier, or add a new one");
       return;
@@ -885,7 +920,7 @@ function PurchasesPageContent() {
     for (const [i, line] of lines.entries()) {
       const problem = lineProblem(line);
       if (problem) {
-        setFormError(`${inventory ? "Item" : "Expense"} ${i + 1}: ${problem}`);
+        setFormError(`${onAccount ? "Item" : "Expense"} ${i + 1}: ${problem}`);
         return;
       }
     }
@@ -897,9 +932,13 @@ function PurchasesPageContent() {
       return;
     }
 
-    const paying = inventory && (Number(payAmount || 0) > 0 || Number(payDiscount || 0) > 0);
-    if (inventory && (Number(payAmount || 0) < 0 || Number(payDiscount || 0) < 0)) {
+    const paying = onAccount && (Number(payAmount || 0) > 0 || Number(payDiscount || 0) > 0);
+    if (onAccount && (Number(payAmount || 0) < 0 || Number(payDiscount || 0) < 0)) {
       setFormError("Payment amounts can't be negative");
+      return;
+    }
+    if (paying && !selectedSupplier) {
+      setFormError("Choose the supplier the payment is for, or leave the payment empty");
       return;
     }
 
@@ -943,7 +982,7 @@ function PurchasesPageContent() {
 
     const formData = new FormData();
     // Expenses aren't bought on a supplier's account, so none is sent.
-    if (inventory && selectedSupplier) formData.set("supplierId", String(selectedSupplier.id));
+    if (onAccount && selectedSupplier) formData.set("supplierId", String(selectedSupplier.id));
     formData.set("purchaseDate", purchaseDate);
     if (remarks.trim()) formData.set("remarks", remarks.trim());
     if (compressedBill) formData.set("bill", compressedBill);
@@ -962,6 +1001,9 @@ function PurchasesPageContent() {
 
     const payload = lines.map((line, i) => {
       const cost = Number(line.purchaseCost);
+      if (isNonInventoryType(line.itemType)) {
+        return { itemType: line.itemType, description: line.description.trim(), quantity: Number(line.quantity), purchaseCost: cost };
+      }
       if (!isInventoryType(line.itemType)) {
         return { itemType: line.itemType, description: line.description.trim(), quantity: 1, purchaseCost: cost };
       }
@@ -1025,8 +1067,8 @@ function PurchasesPageContent() {
   }
 
   const grandTotal = lines.reduce((sum, l) => sum + lineTotal(l), 0);
-  const noun = category === "INVENTORY" ? "item" : "expense";
-  const nounPlural = category === "INVENTORY" ? "items" : "expenses";
+  const noun = category === "EXPENSE" ? "expense" : "item";
+  const nounPlural = category === "EXPENSE" ? "expenses" : "items";
 
   // Total of the rows the filters currently select, for the whole month —
   // from the server's per-type totals, so it covers rows not loaded yet.
@@ -1035,7 +1077,7 @@ function PurchasesPageContent() {
         .filter(([t]) => (typeFilter ? t === typeFilter : categoryFilter ? categoryOf(t) === categoryFilter : true))
         .reduce((sum, [, v]) => sum + v.total, 0)
     : 0;
-  const typeFilterOptions = (categoryFilter ? typesIn(categoryFilter) : [...INVENTORY_TYPES, ...EXPENSE_TYPES]).map((t) => ({
+  const typeFilterOptions = (categoryFilter ? typesIn(categoryFilter) : [...INVENTORY_TYPES, ...NON_INVENTORY_TYPES, ...EXPENSE_TYPES]).map((t) => ({
     value: t,
     label: TYPE_LABELS[t],
   }));
@@ -1044,7 +1086,7 @@ function PurchasesPageContent() {
     <div className="space-y-6">
       <PageHeader
         title="Purchases"
-        description="Spare parts, paint and tools add to the item's stock, with a sticker for each piece. Travel, petrol, food and other costs are recorded as plain expenses. A payment to the supplier can be entered at the end of the purchase, or later on the Suppliers page."
+        description="Spare parts and tools add to the item's stock, with a sticker for each piece. Non-inventory items (paint, thinner, polish) keep no stock. Travel, petrol, food and other costs are recorded as plain expenses. A payment to the supplier can be entered at the end of the purchase, or later on the Suppliers page."
         action={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={exportExcel} disabled={exporting}>
@@ -1114,28 +1156,31 @@ function PurchasesPageContent() {
                   label="Purchase type"
                   hint={
                     category === "INVENTORY"
-                      ? "Spare parts, paint and tools from a supplier — each piece gets a sticker."
-                      : "Travel, petrol, food and other costs — no supplier and no stock."
+                      ? "Spare parts and tools from a supplier — each piece gets a sticker."
+                      : category === "NON_INVENTORY"
+                        ? "Paint, thinner, polish and the like — no stock is kept."
+                        : "Travel, petrol, food and other costs — no supplier and no stock."
                   }
                 >
                   <Select
                     value={category}
                     onChange={(e) =>
-                      changePurchaseType(e.target.value === "INVENTORY" ? INVENTORY_TYPES[0] : EXPENSE_TYPES[0])
+                      changePurchaseType(typesIn(e.target.value as PurchaseCategory)[0])
                     }
                   >
                     <option value="INVENTORY">{CATEGORY_LABELS.INVENTORY}</option>
+                    <option value="NON_INVENTORY">{CATEGORY_LABELS.NON_INVENTORY}</option>
                     <option value="EXPENSE">{CATEGORY_LABELS.EXPENSE}</option>
                   </Select>
                 </Field>
-                <Field label={category === "INVENTORY" ? "Purchase date" : "Expense date"}>
+                <Field label={category === "EXPENSE" ? "Expense date" : "Purchase date"}>
                   <Input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
                 </Field>
               </div>
 
-              {category === "INVENTORY" && (
+              {category !== "EXPENSE" && (
                 <div className="relative sm:w-1/2 sm:pr-1.5">
-                  <Label>Supplier</Label>
+                  <Label>Supplier{category === "NON_INVENTORY" ? " (optional)" : ""}</Label>
                   {selectedSupplier ? (
                     <div className="flex items-center justify-between gap-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">
                       <span className="min-w-0 truncate">
@@ -1246,7 +1291,7 @@ function PurchasesPageContent() {
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label={category === "INVENTORY" ? "Bill / receipt photo" : "Slip / receipt photo"} hint={category === "INVENTORY" ? "Required" : "Optional"}>
+                <Field label={category === "EXPENSE" ? "Slip / receipt photo" : "Bill / receipt photo"} hint={category === "INVENTORY" ? "Required" : "Optional"}>
                   <input
                     key={fileInputsKey}
                     type="file"
@@ -1260,7 +1305,7 @@ function PurchasesPageContent() {
                 </Field>
               </div>
 
-              {category === "INVENTORY" && (
+              {category !== "EXPENSE" && (
                 <div className="space-y-3 rounded-md border border-gray-200 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1307,7 +1352,7 @@ function PurchasesPageContent() {
                   ? "Preparing photos..."
                   : submitting === "saving"
                     ? "Uploading and saving..."
-                    : `Save ${category === "INVENTORY" ? "purchase" : "expense"} (${lines.length} ${lines.length === 1 ? noun : nounPlural})`}
+                    : `Save ${category === "EXPENSE" ? "expense" : "purchase"} (${lines.length} ${lines.length === 1 ? noun : nounPlural})`}
               </Button>
             </form>
           </CardBody>
@@ -1331,15 +1376,19 @@ function PurchasesPageContent() {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <TotalTile label={`Total purchases — ${monthLabel(month)}`} value={summary.total} />
           <TotalTile
-            label="Inventory (parts, paint, tools)"
+            label="Inventory (parts, tools)"
             value={summary.inventoryTotal}
             tone="blue"
             sub={INVENTORY_TYPES.filter((t) => summary.byType[t])
               .map((t) => `${TYPE_LABELS[t]} ${formatINR(summary.byType[t].total)}`)
               .join(" · ")}
+          />
+          <TotalTile
+            label="Non-inventory (paint, thinner, polish...)"
+            value={summary.nonInventoryTotal ?? 0}
           />
           <TotalTile
             label="Miscellaneous (travel, petrol, food...)"
@@ -1371,6 +1420,7 @@ function PurchasesPageContent() {
                   }}
                   options={[
                     { value: "INVENTORY", label: CATEGORY_LABELS.INVENTORY },
+                    { value: "NON_INVENTORY", label: CATEGORY_LABELS.NON_INVENTORY },
                     { value: "EXPENSE", label: CATEGORY_LABELS.EXPENSE },
                   ]}
                 />

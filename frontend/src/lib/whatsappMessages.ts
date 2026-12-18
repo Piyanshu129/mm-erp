@@ -49,6 +49,56 @@ export function paymentReminder(d: {
   ].join("\n");
 }
 
+export interface PendingBill {
+  registrationNumber: string;
+  number: string;
+  date: string;
+  total: number;
+  paid: number;
+  due: number;
+}
+
+// Several cars or estimates in one reminder: a line for each pending bill,
+// then the total due — in English, then in Hindi.
+export function combinedReminder(d: { customerName: string; bills: PendingBill[] }): string {
+  const total = d.bills.reduce((t, b) => t + b.due, 0);
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN");
+  const lines = (totalWord: string, paidWord: string, dueWord: string) =>
+    d.bills.flatMap((b, i) => [
+      `${i + 1}. ${b.registrationNumber} — ${b.number} (${day(b.date)})`,
+      `   ${totalWord} ${rupees(b.total)} | ${paidWord} ${rupees(b.paid)} | ${dueWord} ${rupees(b.due)}`,
+    ]);
+  return [
+    `Dear ${d.customerName} Ji,`,
+    "",
+    "Greetings from Motors Mitra. This is a gentle reminder about the payments pending for the service of your vehicle(s).",
+    "",
+    ...lines("Total", "Paid", "Balance"),
+    "",
+    `Total Outstanding: ${rupees(total)}`,
+    "",
+    "We'd be grateful if you could clear the balance at your earliest convenience.",
+    "",
+    "Thank you,",
+    "Motors Mitra",
+    "",
+    "------------------------------",
+    "",
+    `आदरणीय ${d.customerName} जी,`,
+    "",
+    "Motors Mitra की ओर से नमस्कार। आपके वाहन की सर्विस का भुगतान अभी बाकी है। यह एक विनम्र अनुस्मारक है।",
+    "",
+    ...lines("कुल", "जमा", "बकाया"),
+    "",
+    `कुल बकाया राशि: ${rupees(total)}`,
+    "",
+    "कृपया अपनी सुविधा अनुसार जल्द से जल्द बकाया राशि का भुगतान करें।",
+    "",
+    "धन्यवाद,",
+    "Motors Mitra",
+  ].join("\n");
+}
+
 export function kmRequest(d: { customerName: string; registrationNumber: string; vehicle: string; lastKm: number | null }): string {
   return [
     `Dear ${d.customerName},`,

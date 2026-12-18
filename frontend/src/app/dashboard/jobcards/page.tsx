@@ -6,6 +6,8 @@ import Link from "next/link";
 import { Search, ClipboardList, Car } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { RequireAuth } from "@/components/RequireAuth";
+import { useAuth } from "@/context/AuthContext";
+import { AdminDeleteButton } from "@/components/AdminDeleteButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
@@ -16,6 +18,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/Skeleton";
 import { JOB_CARD_STATUS_LABELS } from "@/lib/jobCardStatus";
 import { JOB_TYPE_LABELS } from "@/lib/jobTypes";
+import { deleteJobCardText } from "@/lib/jobCardStatus";
 
 interface VehicleOption {
   id: number;
@@ -62,6 +65,9 @@ function readDraft(vehicleId: number): JobCardDraft | null {
 function JobCardsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const prefillVehicleId = searchParams.get("vehicleId");
   const prefillStatus = searchParams.get("status") ?? "";
 
@@ -285,6 +291,8 @@ function JobCardsPageContent() {
         </Button>
       </form>
 
+      {deleteError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{deleteError}</p>}
+
       {loading ? (
         <TableSkeleton cols={5} />
       ) : jobCards.length === 0 ? (
@@ -298,6 +306,7 @@ function JobCardsPageContent() {
               <Th>Customer</Th>
               <Th>Status</Th>
               <Th>Date</Th>
+              {isAdmin && <Th />}
             </tr>
           </thead>
           <tbody>
@@ -316,6 +325,16 @@ function JobCardsPageContent() {
                   <JobCardStatusBadge status={jc.status} label={STATUS_LABELS[jc.status] ?? jc.status} />
                 </Td>
                 <Td>{new Date(jc.createdAt).toLocaleDateString()}</Td>
+                {isAdmin && (
+                  <Td>
+                    <AdminDeleteButton
+                      url={`/job-cards/${jc.id}`}
+                      confirmText={deleteJobCardText(jc.jobCardNumber, jc.vehicle.registrationNumber)}
+                      onError={setDeleteError}
+                      onDeleted={() => setJobCards((rows) => rows.filter((r) => r.id !== jc.id))}
+                    />
+                  </Td>
+                )}
               </Tr>
             ))}
           </tbody>

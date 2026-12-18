@@ -18,7 +18,6 @@ import {
 
 export interface Bill {
   id: number;
-  invoiceNumber: string;
   invoiceDate: string;
   payer: "CUSTOMER" | "INSURANCE";
   partsTotal: string;

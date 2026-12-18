@@ -4,11 +4,13 @@ import { RequireAuth } from "@/components/RequireAuth";
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { Pencil, Plus, Search, Users } from "lucide-react";
+import { MessageCircle, Pencil, Plus, Search, Users } from "lucide-react";
 import { apiFetch, apiFetchAll, ApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { CustomerEditForm } from "@/components/CustomerEditForm";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
+import { DueFilter, applyDueFilter, useDueFilter } from "@/components/DueFilter";
+import { DueReminder } from "@/components/DueReminder";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { MobileInput } from "@/components/ui/MobileInput";
@@ -54,6 +56,10 @@ function CustomersPageContent() {
   const [submitting, setSubmitting] = useState(false);
   // The account panel (Pay / Payment history) for one customer.
   const [accountFor, setAccountFor] = useState<{ customer: CustomerRow; focusPay: boolean } | null>(null);
+
+  const [dueFilter, setDueFilter] = useDueFilter();
+  const [remindFor, setRemindFor] = useState<CustomerRow | null>(null);
+  const shown = applyDueFilter(customers, dueFilter);
 
   // quiet: refresh the amounts after a payment without blanking the table.
   async function loadCustomers(query: string, quiet = false) {
@@ -164,9 +170,22 @@ function CustomersPageContent() {
       )}
 
       {!loading && customers.length > 0 && (
-        <p className="text-sm text-gray-500">
-          {customers.length} {customers.length === 1 ? "customer" : "customers"}
-        </p>
+        <>
+          <DueFilter value={dueFilter} onChange={setDueFilter} rows={shown} />
+          <p className="text-sm text-gray-500">
+            {shown.length} {shown.length === 1 ? "customer" : "customers"}
+          </p>
+        </>
+      )}
+
+      {remindFor && (
+        <DueReminder
+          key={remindFor.id}
+          accountUrl={`/customers/${remindFor.id}/account`}
+          customerName={remindFor.name}
+          mobile={remindFor.whatsapp || remindFor.mobile}
+          onClose={() => setRemindFor(null)}
+        />
       )}
 
       {accountFor && (
@@ -182,7 +201,7 @@ function CustomersPageContent() {
 
       {loading ? (
         <TableSkeleton cols={8} />
-      ) : customers.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState icon={Users} title="No customers found" description="Try a different search, or add a new customer." />
       ) : (
         <Table minWidth={950}>
@@ -199,7 +218,7 @@ function CustomersPageContent() {
             </tr>
           </thead>
           <tbody>
-            {customers.map((c) => (
+            {shown.map((c) => (
               <Tr key={c.id}>
                 <Td className="font-medium text-gray-900">
                   <Link href={`/dashboard/customers/${c.id}`} className="hover:text-blue-600 hover:underline">
@@ -219,6 +238,18 @@ function CustomersPageContent() {
                       onPay={() => setAccountFor({ customer: c, focusPay: true })}
                       onHistory={() => setAccountFor({ customer: c, focusPay: false })}
                     />
+                    {c.account.balanceDue > 0.005 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRemindFor(c);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-green-700 hover:underline"
+                      >
+                        <MessageCircle className="h-3 w-3" /> WhatsApp reminder
+                      </button>
+                    )}
                     {isAdmin && (
                       <button
                         type="button"

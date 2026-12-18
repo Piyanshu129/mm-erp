@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma";
 import { billAmountOf } from "../estimates/estimates.service";
-import { isInventoryType } from "../purchases/purchases.service";
+import { categoryOf } from "../purchases/purchases.service";
 import { accountsFor } from "../suppliers/suppliers.service";
 
 function round2(n: number): number {
@@ -41,6 +41,10 @@ export async function getDailyReport(from: string, to: string = from) {
   const purchaseDay = new Date(`${from}T00:00:00Z`);
   const purchaseEnd = new Date(new Date(`${to}T00:00:00Z`).getTime() + 24 * 60 * 60 * 1000);
 
+  const outside = await prisma.outsideWork.findMany({
+    where: { workDate: { gte: dayStart, lt: dayEnd } },
+    orderBy: [{ workDate: "asc" }, { id: "asc" }],
+  });
   const [estimates, invoices, collections, purchases] = await Promise.all([
     prisma.estimate.findMany({
       where: { estimateDate: { gte: dayStart, lt: dayEnd } },
@@ -69,10 +73,10 @@ export async function getDailyReport(from: string, to: string = from) {
         invoice: {
           select: {
             id: true,
-            invoiceNumber: true,
             payer: true,
             jobCard: {
               select: {
+                jobCardNumber: true,
                 estimate: { select: { estimateNumber: true } },
                 vehicle: { select: { registrationNumber: true, customer: { select: { name: true } } } },
               },
@@ -131,7 +135,7 @@ export async function getDailyReport(from: string, to: string = from) {
     return {
       id: inv.id,
       // Shown as the estimate number (the bill), with the payer on a claim.
-      invoiceNumber: billLabel(jc.estimate?.estimateNumber ?? inv.invoiceNumber, inv.payer),
+      invoiceNumber: billLabel(jc.estimate?.estimateNumber ?? jc.jobCardNumber, inv.payer),
       payer: inv.payer,
       estimateId: jc.estimate?.id ?? null,
       invoiceDate: inv.invoiceDate,
@@ -171,13 +175,14 @@ export async function getDailyReport(from: string, to: string = from) {
   const supplierAccounts = await accountsFor(supplierIds);
 
   const purchaseRows = purchases.map((p) => {
-    const inventory = isInventoryType(p.itemType);
+    const category = categoryOf(p.itemType);
+    const inventory = category === "INVENTORY";
     const account = p.supplierId != null ? supplierAccounts.get(p.supplierId) : undefined;
     return {
       id: p.id,
       purchaseDate: p.purchaseDate,
       itemType: p.itemType,
-      category: inventory ? "Inventory" : "Expense",
+      category: inventory ? "Inventory" : category === "NON_INVENTORY" ? "Non-Inventory" : "Expense",
       supplierName: p.supplier?.name ?? null,
       itemCode: p.item?.itemCode ?? null,
       itemName: p.item?.name ?? p.description ?? "",
@@ -220,13 +225,25 @@ export async function getDailyReport(from: string, to: string = from) {
       collectionsTotal: sum(collections, (c) => Number(c.amount)),
       collectionsDiscount: sum(collections, (c) => Number(c.discount)),
       collectionsByMode: [...byMode.entries()].map(([mode, amount]) => ({ mode, amount })),
+      outsideWorkTotal: sum(outside, (w) => Number(w.amount)),
       purchaseCount: purchaseRows.length,
       purchaseTotal: sum(purchaseRows, (p) => p.amount),
       inventoryPurchaseTotal: sum(purchaseRows.filter((p) => p.category === "Inventory"), (p) => p.amount),
+      nonInventoryTotal: sum(purchaseRows.filter((p) => p.category === "Non-Inventory"), (p) => p.amount),
       expenseTotal: sum(purchaseRows.filter((p) => p.category === "Expense"), (p) => p.amount),
     },
     estimates: estimateRows,
     sales,
+    outsideWork: outside.map((w) => ({
+      id: w.id,
+      workDate: w.workDate,
+      description: w.description,
+      customerName: w.customerName,
+      vehicleNumber: w.vehicleNumber,
+      amount: Number(w.amount),
+      paymentMode: w.paymentMode,
+      receivedBy: w.receivedBy,
+    })),
     collections: collections.map((c) => ({
       id: c.id,
       amount: Number(c.amount),
@@ -239,7 +256,7 @@ export async function getDailyReport(from: string, to: string = from) {
       doneBy: c.createdBy.name,
       notes: c.notes,
       invoiceId: c.invoice.id,
-      invoiceNumber: billLabel(c.invoice.jobCard.estimate?.estimateNumber ?? c.invoice.invoiceNumber, c.invoice.payer),
+      invoiceNumber: billLabel(c.invoice.jobCard.estimate?.estimateNumber ?? c.invoice.jobCard.jobCardNumber, c.invoice.payer),
       registrationNumber: c.invoice.jobCard.vehicle.registrationNumber,
       customerName: c.invoice.jobCard.vehicle.customer.name,
     })),

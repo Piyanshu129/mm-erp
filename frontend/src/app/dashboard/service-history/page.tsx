@@ -33,7 +33,7 @@ interface HistoryEntry {
   partsTotal: number;
   labourTotal: number;
   grandTotal: number;
-  invoice: { id: number; invoiceNumber: string; totalAmount: string } | null;
+  invoice: { id: number; totalAmount: string } | null;
   // Customer + insurance company, once closed (older servers don't send it).
   billedTotal?: number | null;
   estimate: { id: number; estimateNumber: string; status: string; approvalPhotoUrl: string | null } | null;

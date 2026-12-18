@@ -79,7 +79,7 @@ export function TotalTile({
 
 export function CategoryBadge({ itemType }: { itemType: string }) {
   const category = categoryOf(itemType);
-  return <Badge tone={category === "INVENTORY" ? "blue" : "amber"}>{CATEGORY_LABELS[category]}</Badge>;
+  return <Badge tone={category === "INVENTORY" ? "blue" : category === "NON_INVENTORY" ? "green" : "amber"}>{CATEGORY_LABELS[category]}</Badge>;
 }
 
 // A column header that doubles as that column's filter.

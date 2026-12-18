@@ -41,6 +41,21 @@ interface ItemRow {
 
 const CATEGORIES = ["OEM", "Local", "Imported", "Old/Used"];
 
+type StockFilter = "" | "IN" | "LOW" | "OUT";
+
+const STOCK_FILTERS: { value: StockFilter; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "IN", label: "In stock" },
+  { value: "LOW", label: "Low stock" },
+  { value: "OUT", label: "Out of stock" },
+];
+
+// The same rule as the stock badge and the dashboard.
+function stockOf(item: { currentStock: number; minStock: number }): StockFilter {
+  if (item.currentStock <= 0) return "OUT";
+  return item.currentStock <= item.minStock ? "LOW" : "IN";
+}
+
 function ItemsPageContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "ADMIN";
@@ -62,6 +77,19 @@ function ItemsPageContent() {
   const [gstRate, setGstRate] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Stock filter and quantity sorting. The dashboard's low / out of stock
+  // cards open this page with ?stock=LOW or OUT.
+  const [stock, setStock] = useState<StockFilter>("");
+  const [sort, setSort] = useState<"" | "QTY_LOW" | "QTY_HIGH">("");
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("stock");
+    if (wanted === "IN" || wanted === "LOW" || wanted === "OUT") setStock(wanted);
+  }, []);
+  const matching = stock ? items.filter((i) => i.isActive !== false && stockOf(i) === stock) : items;
+  const shown = sort
+    ? [...matching].sort((a, b) => (sort === "QTY_LOW" ? 1 : -1) * (a.currentStock - b.currentStock))
+    : matching;
 
   async function load(query: string, cat: string) {
     setLoading(true);
@@ -235,9 +263,33 @@ function ItemsPageContent() {
       </form>
 
       {!loading && items.length > 0 && (
-        <p className="text-sm text-gray-500">
-          {items.length} {items.length === 1 ? "item" : "items"}
-        </p>
+        <>
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Stock">
+            {STOCK_FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                role="tab"
+                aria-selected={stock === f.value}
+                onClick={() => setStock(f.value)}
+                className={`rounded-full border px-3 py-1 text-sm font-medium ${
+                  stock === f.value ? "border-blue-600 bg-blue-600 text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                {f.label}
+                {f.value ? ` (${items.filter((i) => i.isActive !== false && stockOf(i) === f.value).length})` : ""}
+              </button>
+            ))}
+            <Select aria-label="Sort by quantity" className="w-auto" value={sort} onChange={(e) => setSort(e.target.value as "" | "QTY_LOW" | "QTY_HIGH")}>
+              <option value="">Newest first</option>
+              <option value="QTY_LOW">Quantity: low to high</option>
+              <option value="QTY_HIGH">Quantity: high to low</option>
+            </Select>
+          </div>
+          <p className="text-sm text-gray-500">
+            {shown.length} {shown.length === 1 ? "item" : "items"}
+          </p>
+        </>
       )}
 
 {deleteError && (
@@ -251,7 +303,7 @@ function ItemsPageContent() {
 
       {loading ? (
         <TableSkeleton cols={6} />
-      ) : items.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState icon={Package} title="No items found" description="Try a different search, or add a new item." />
       ) : (
         <Table minWidth={950}>
@@ -269,7 +321,7 @@ function ItemsPageContent() {
             </tr>
           </thead>
           <tbody>
-            {items.map((item) => (
+            {shown.map((item) => (
               <Tr key={item.id}>
                 <Td className="w-14">
                   {item.photoUrl ? (

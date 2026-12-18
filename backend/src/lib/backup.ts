@@ -28,6 +28,7 @@ export const BACKUP_TABLES = [
   "employeeAdvance",
   "odometerReading",
   "paymentAudit",
+  "outsideWork",
   "appSetting",
 ] as const;
 
@@ -62,7 +63,14 @@ const LEGACY_PURCHASE_PAYMENT_FIELDS = [
 // of them the same way the matching database migration did, so a backup of
 // any age still restores cleanly into the current schema.
 function upgradeLegacyBundle(bundle: BackupBundle): BackupBundle {
-  return upgradeQuantityStock(upgradeInvoicePayments(upgradeSupplierPayments(bundle)));
+  return dropBillNumbers(upgradeQuantityStock(upgradeInvoicePayments(upgradeSupplierPayments(bundle))));
+}
+
+// Bills had their own INV- number until 2026-12-15; the column is gone, so an
+// older backup's value is left out.
+function dropBillNumbers(bundle: BackupBundle): BackupBundle {
+  const invoice = ((bundle.tables.invoice ?? []) as Record<string, any>[]).map(({ invoiceNumber, ...rest }) => rest);
+  return { ...bundle, tables: { ...bundle.tables, invoice } };
 }
 
 // Before supplier-level payments (2026-09-29) there was no supplierPayment
@@ -238,6 +246,7 @@ function tableNameFor(table: BackupTable): string {
     employeeAdvance: "employee_advances",
     odometerReading: "odometer_readings",
     paymentAudit: "payment_audits",
+    outsideWork: "outside_works",
     appSetting: "app_settings",
   };
   return map[table];

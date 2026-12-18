@@ -37,6 +37,7 @@ interface SalaryPayment {
   halfDays: number;
   absentDays: number;
   leaveDays: number;
+  paidDays?: string | null;
   openingLeaveBalance: string | null;
   closingLeaveBalance: string | null;
   grossSalary: string;
@@ -129,7 +130,7 @@ function SalaryPageContent() {
     <div className="space-y-6">
       <PageHeader
         title="Salary"
-        description="Calculate monthly salary from attendance (a half day deducts half a day), minus any advances paid (recorded on the Attendance page), then record payment. Unused allowed leave carries into the next month."
+        description="Net salary = gross ÷ days in the month × paid days − advances. Paid days are days marked Present, half of each half day, and allowed leave (unused leave carries over). Days not marked are not paid, so mark weekly offs and holidays if they should be."
       />
 
       <div className="flex gap-3">
@@ -193,7 +194,7 @@ function SalaryPageContent() {
       )}
 
       {loading ? (
-        <TableSkeleton cols={10} />
+        <TableSkeleton cols={11} />
       ) : employees.length === 0 ? (
         <EmptyState icon={Banknote} title="No active employees" description="Add employees on the Employees page first." />
       ) : (
@@ -206,6 +207,7 @@ function SalaryPageContent() {
               <Th>Absent</Th>
               <Th>Leave</Th>
               <Th>Leave carried (in → out)</Th>
+              <Th>Paid days</Th>
               <Th>Gross</Th>
               <Th>Advance</Th>
               <Th>Net</Th>
@@ -228,6 +230,7 @@ function SalaryPageContent() {
                       ? `${Number(p.openingLeaveBalance)} → ${Number(p.closingLeaveBalance ?? 0)}`
                       : "-"}
                   </Td>
+                  <Td>{p?.paidDays != null ? Number(p.paidDays) : "-"}</Td>
                   <Td>{p ? `₹${p.grossSalary}` : "-"}</Td>
                   <Td className={p && Number(p.advanceDeduction) > 0 ? "text-red-700" : ""}>
                     {p ? (Number(p.advanceDeduction) > 0 ? `− ₹${p.advanceDeduction}` : "-") : "-"}

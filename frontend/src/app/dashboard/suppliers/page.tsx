@@ -534,8 +534,20 @@ function SuppliersPageContent() {
     }
   }
 
+  // Search and balance filters; the totals above the table follow them.
+  const [q, setQ] = useState("");
+  const [balance, setBalance] = useState<"" | "DUE" | "CLEAR">("");
+  const [sortDue, setSortDue] = useState(false);
+  const term = q.trim().toLowerCase();
+  const matching = suppliers.filter(
+    (s) =>
+      (!term || s.name.toLowerCase().includes(term) || (s.mobile ?? "").includes(term)) &&
+      (balance === "" || (balance === "DUE" ? s.account.balanceDue > 0.005 : s.account.balanceDue <= 0.005))
+  );
+  const shown = sortDue ? [...matching].sort((a, b) => b.account.balanceDue - a.account.balanceDue) : matching;
+
   const panelSupplier = panel ? suppliers.find((s) => s.id === panel.supplierId) : undefined;
-  const totals = suppliers.reduce(
+  const totals = shown.reduce(
     (acc, s) => ({
       totalPurchased: acc.totalPurchased + s.account.totalPurchased,
       totalPaid: acc.totalPaid + s.account.totalPaid,
@@ -609,6 +621,27 @@ function SuppliersPageContent() {
         <EmptyState icon={Truck} title="No suppliers yet" description="Add your first supplier above." />
       ) : (
         <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              placeholder="Search supplier by name or mobile"
+              aria-label="Search supplier"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              className="w-full max-w-xs"
+            />
+            <Select aria-label="Balance filter" className="w-auto" value={balance} onChange={(e) => setBalance(e.target.value as "" | "DUE" | "CLEAR")}>
+              <option value="">All balances</option>
+              <option value="DUE">Balance due</option>
+              <option value="CLEAR">Nothing due</option>
+            </Select>
+            <label className="flex items-center gap-1.5 text-sm text-gray-700">
+              <input type="checkbox" checked={sortDue} onChange={(e) => setSortDue(e.target.checked)} />
+              Highest balance first
+            </label>
+            <span className="text-sm text-gray-500">
+              {shown.length} {shown.length === 1 ? "supplier" : "suppliers"}
+            </span>
+          </div>
           <AccountSummary account={totals} />
           <Table minWidth={900}>
             <thead>
@@ -623,7 +656,14 @@ function SuppliersPageContent() {
               </tr>
             </thead>
             <tbody>
-              {suppliers.map((s) => (
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-gray-500">
+                    No suppliers match.
+                  </td>
+                </tr>
+              )}
+              {shown.map((s) => (
                 <Tr key={s.id}>
                   <Td className="font-medium text-gray-900">
                     {s.name}

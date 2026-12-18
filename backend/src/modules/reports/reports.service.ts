@@ -51,8 +51,8 @@ async function estimatesBetween(start: Date, end: Date) {
 
 // Graph buckets for the admin dashboard: the last 7 days for "today", each
 // day of the month for "month", each month of the financial year for "fy".
-// Per bucket: purchases (stock + expenses), estimates, sales (bill
-// totals) and profit = sales − purchases.
+// Per bucket: purchases (stock, non-inventory and expenses), estimates, sales
+// (bill totals), payments received and profit = received − purchases.
 async function dashboardSeries(period: DashboardPeriod, now = new Date()) {
   const todayStart = periodStart("today", now);
   const tomorrow = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() + 1);
@@ -75,11 +75,22 @@ async function dashboardSeries(period: DashboardPeriod, now = new Date()) {
   return seriesFor(buckets, start, tomorrow, period === "fy" ? "month" : "day");
 }
 
-export type SeriesRow = { key: string; label: string; purchases: number; estimates: number; sales: number; profit: number };
+export type SeriesRow = {
+  key: string;
+  label: string;
+  purchases: number;
+  estimates: number;
+  sales: number;
+  received: number;
+  profit: number;
+};
 
-// Purchases, estimates, sales (bill totals) and profit = sales − purchases
-// per bucket: a day ("YYYY-MM-DD") or a month ("YYYY-MM") from start up to
-// (not including) end.
+// Purchases, estimates, sales (bill totals), payments received and profit per
+// bucket: a day ("YYYY-MM-DD") or a month ("YYYY-MM") from start up to (not
+// including) end. Profit is on money actually received: each payment (part or
+// full) counts on the day it was taken, less everything bought or spent —
+// stock, non-inventory items and expenses. A bill not yet paid adds nothing,
+// and a discount given with a payment isn't money received.
 async function seriesFor(
   buckets: { key: string; label: string }[],
   start: Date,
@@ -90,7 +101,7 @@ async function seriesFor(
   const purchaseStart = new Date(`${localDay(start)}T00:00:00Z`);
   const purchaseEnd = new Date(`${localDay(tomorrow)}T00:00:00Z`);
 
-  const [purchases, invoices, estimates] = await Promise.all([
+  const [purchases, invoices, estimates, payments, outside] = await Promise.all([
     prisma.purchase.findMany({
       where: { purchaseDate: { gte: purchaseStart, lt: purchaseEnd } },
       select: { purchaseDate: true, quantity: true, purchaseCost: true },
@@ -100,9 +111,22 @@ async function seriesFor(
       select: { invoiceDate: true, totalAmount: true },
     }),
     estimatesBetween(start, tomorrow),
+    prisma.invoicePayment.findMany({
+      where: { paymentDate: { gte: start, lt: tomorrow } },
+      select: { paymentDate: true, amount: true },
+    }),
+    prisma.outsideWork.findMany({ where: { workDate: { gte: start, lt: tomorrow } }, select: { workDate: true, amount: true } }),
   ]);
 
-  const rows = new Map(buckets.map((b) => [b.key, { ...b, purchases: 0, estimates: 0, sales: 0, profit: 0 }]));
+  const rows = new Map(buckets.map((b) => [b.key, { ...b, purchases: 0, estimates: 0, sales: 0, received: 0, profit: 0 }]));
+  for (const p of payments) {
+    const row = rows.get(bucketOf(localDay(p.paymentDate)));
+    if (row) row.received += Number(p.amount);
+  }
+  for (const w of outside) {
+    const row = rows.get(bucketOf(localDay(w.workDate)));
+    if (row) row.received += Number(w.amount);
+  }
   for (const p of purchases) {
     const row = rows.get(bucketOf(purchaseDay(p.purchaseDate)));
     if (row) row.purchases += p.quantity * Number(p.purchaseCost);
@@ -121,19 +145,58 @@ async function seriesFor(
     purchases: r2(r.purchases),
     estimates: r2(r.estimates),
     sales: r2(r.sales),
-    profit: r2(r.sales - r.purchases),
+    received: r2(r.received),
+    profit: r2(r.received - r.purchases),
   }));
 }
 
-// Every month from the first purchase, estimate or bill up to this month —
+async function outsideBetween(start: Date, end: Date): Promise<number> {
+  const sum = await prisma.outsideWork.aggregate({ where: { workDate: { gte: start, lt: end } }, _sum: { amount: true } });
+  return Math.round(Number(sum._sum.amount ?? 0) * 100) / 100;
+}
+
+// Money actually received from start up to (not including) end: payments on
+// bills, plus outside work done without a job card.
+async function receivedBetween(start: Date, end: Date): Promise<number> {
+  const sum = await prisma.invoicePayment.aggregate({ where: { paymentDate: { gte: start, lt: end } }, _sum: { amount: true } });
+  return Math.round((Number(sum._sum.amount ?? 0) + (await outsideBetween(start, end))) * 100) / 100;
+}
+
+// What is still to be collected on all bills, whenever they were made.
+export async function outstandingDue() {
+  const bills = await prisma.invoice.findMany({
+    where: { paymentAmount: { lt: prisma.invoice.fields.totalAmount } },
+    select: { jobCardId: true, payer: true, totalAmount: true, paymentAmount: true },
+  });
+  let customer = 0;
+  let insurance = 0;
+  for (const b of bills) {
+    const due = Number(b.totalAmount) - Number(b.paymentAmount);
+    if (b.payer === "INSURANCE") insurance += due;
+    else customer += due;
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    total: r2(customer + insurance),
+    customer: r2(customer),
+    insurance: r2(insurance),
+    estimates: new Set(bills.map((b) => b.jobCardId)).size,
+  };
+}
+
+// Every month from the first purchase, estimate, bill or payment up to this month —
 // for the Excel export's Dashboard sheet.
 export async function monthlySeriesSinceStart(now = new Date()): Promise<SeriesRow[]> {
-  const [p, e, i] = await Promise.all([
+  const [p, e, i, paid, out] = await Promise.all([
     prisma.purchase.aggregate({ _min: { purchaseDate: true } }),
     prisma.estimate.aggregate({ _min: { estimateDate: true } }),
     prisma.invoice.aggregate({ _min: { invoiceDate: true } }),
+    prisma.invoicePayment.aggregate({ _min: { paymentDate: true } }),
+    prisma.outsideWork.aggregate({ _min: { workDate: true } }),
   ]);
-  const firsts = [p._min.purchaseDate, e._min.estimateDate, i._min.invoiceDate].filter((d): d is Date => d != null);
+  const firsts = [p._min.purchaseDate, e._min.estimateDate, i._min.invoiceDate, paid._min.paymentDate, out._min.workDate].filter(
+    (d): d is Date => d != null
+  );
   const first = firsts.length ? new Date(Math.min(...firsts.map((d) => d.getTime()))) : now;
   const start = new Date(first.getFullYear(), first.getMonth(), 1);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -164,7 +227,10 @@ export async function periodFigures(period: DashboardPeriod, now = new Date()) {
   });
   const sales = Math.round(Number(bills._sum.totalAmount ?? 0) * 100) / 100;
   const purchases = summary.purchaseValue ?? 0;
+  const received = summary.receivedValue ?? 0;
+  const outsideWork = await outsideBetween(start, end);
   return {
+    outsideWork,
     vehicles: summary.vehicles,
     openJobCards: summary.openJobCards,
     cancelled: summary.cancelled,
@@ -173,9 +239,12 @@ export async function periodFigures(period: DashboardPeriod, now = new Date()) {
     estimatesValue: summary.estimatesValue ?? 0,
     purchases,
     inventoryPurchases: summary.inventoryPurchaseValue ?? 0,
+    nonInventoryPurchases: summary.nonInventoryPurchaseValue ?? 0,
     expenses: summary.expenseValue ?? 0,
     sales,
-    profit: Math.round((sales - purchases) * 100) / 100,
+    received,
+    profit: Math.round((received - purchases) * 100) / 100,
+    outstanding: summary.outstanding?.total ?? 0,
     lowStock: summary.lowStockCount,
     outOfStock: summary.outOfStockCount,
   };
@@ -199,7 +268,7 @@ export async function getDashboardSummary(viewer: { role: string; permissions: s
   const purchaseStart = new Date(`${localDay(start)}T00:00:00Z`);
   const purchaseEnd = new Date(`${localDay(end)}T00:00:00Z`);
 
-  const [jobCards, openJobCards, cancelled, estimates, items, purchases, services, series] = await Promise.all([
+  const [jobCards, openJobCards, cancelled, estimates, items, purchases, services, series, received, outstanding] = await Promise.all([
     prisma.jobCard.findMany({ where: { createdAt: { gte: start, lt: end } }, select: { vehicleId: true } }),
     prisma.jobCard.count({ where: { status: "OPEN" } }),
     prisma.jobCard.count({ where: { status: "CANCELLED", updatedAt: { gte: start, lt: end } } }),
@@ -208,6 +277,8 @@ export async function getDashboardSummary(viewer: { role: string; permissions: s
     isAdmin ? purchaseTotals({ start: purchaseStart, end: purchaseEnd }) : Promise.resolve(null),
     seesServices ? upcomingServices() : Promise.resolve(null),
     isAdmin ? dashboardSeries(period, now) : Promise.resolve(null),
+    isAdmin ? receivedBetween(start, end) : Promise.resolve(null),
+    isAdmin ? outstandingDue() : Promise.resolve(null),
   ]);
 
   return {
@@ -226,7 +297,11 @@ export async function getDashboardSummary(viewer: { role: string; permissions: s
           estimatesValue: Math.round(estimates.reduce((t, e) => t + e.total, 0) * 100) / 100,
           purchaseValue: purchases.total,
           inventoryPurchaseValue: purchases.inventoryTotal,
+          nonInventoryPurchaseValue: purchases.nonInventoryTotal,
           expenseValue: purchases.expenseTotal,
+          receivedValue: received!,
+          profitValue: Math.round((received! - purchases.total) * 100) / 100,
+          outstanding: outstanding!,
           series,
         }
       : {}),

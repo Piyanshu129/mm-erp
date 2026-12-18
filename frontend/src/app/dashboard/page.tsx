@@ -44,7 +44,12 @@ interface Summary {
   estimatesValue?: number;
   purchaseValue?: number;
   inventoryPurchaseValue?: number;
+  nonInventoryPurchaseValue?: number;
   expenseValue?: number;
+  receivedValue?: number;
+  profitValue?: number;
+  // Still to be collected on all bills, whenever they were made.
+  outstanding?: { total: number; customer: number; insurance: number; estimates: number };
   series?: SeriesPoint[];
   // Only sent to users who can see vehicles or job cards.
   upcomingServices: {
@@ -193,17 +198,29 @@ export default function DashboardPage() {
           {summary.purchaseValue != null && (
             <StatCard label={`Purchases — ${word}`} value={rupees(summary.purchaseValue)} href="/dashboard/purchases" icon={ShoppingCart} />
           )}
+          {summary.receivedValue != null && (
+            <StatCard label={`Received — ${word}`} value={rupees(summary.receivedValue)} href="/dashboard/estimates" icon={IndianRupee} />
+          )}
+          {summary.profitValue != null && (
+            <StatCard
+              label={`Profit — ${word}`}
+              value={rupees(summary.profitValue)}
+              href="/dashboard/purchases"
+              icon={IndianRupee}
+              tone={summary.profitValue < 0 ? "danger" : "default"}
+            />
+          )}
           <StatCard
             label="Low Stock"
             value={summary.lowStockCount}
-            href="/dashboard/items"
+            href="/dashboard/items?stock=LOW"
             icon={AlertTriangle}
             tone={summary.lowStockCount > 0 ? "warning" : "default"}
           />
           <StatCard
             label="Out of Stock"
             value={summary.outOfStockCount}
-            href="/dashboard/items"
+            href="/dashboard/items?stock=OUT"
             icon={XCircle}
             tone={summary.outOfStockCount > 0 ? "danger" : "default"}
           />
@@ -227,12 +244,32 @@ export default function DashboardPage() {
                   <p className="truncate text-xs text-gray-500">Total Purchases — {word}</p>
                   <p className="text-xl font-semibold text-gray-900">{rupees(summary.purchaseValue)}</p>
                   <p className="truncate text-xs text-gray-500">
-                    Inventory {rupees(summary.inventoryPurchaseValue ?? 0)} · Expenses {rupees(summary.expenseValue ?? 0)}
+                    Inventory {rupees(summary.inventoryPurchaseValue ?? 0)} · Non-inventory{" "}
+                    {rupees(summary.nonInventoryPurchaseValue ?? 0)} · Expenses {rupees(summary.expenseValue ?? 0)}
                   </p>
                 </div>
               </CardBody>
             </Card>
           </Link>
+          )}
+          {summary.outstanding && (
+            <Link href="/dashboard/customers?due=DUE" className="col-span-2 block transition-transform hover:-translate-y-0.5">
+              <Card>
+                <CardBody className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                    <IndianRupee className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs text-gray-500">Total due on estimates (all time)</p>
+                    <p className="text-xl font-semibold text-red-700">{rupees(summary.outstanding.total)}</p>
+                    <p className="truncate text-xs text-gray-500">
+                      Customers {rupees(summary.outstanding.customer)} · Insurance {rupees(summary.outstanding.insurance)} ·{" "}
+                      {summary.outstanding.estimates} {summary.outstanding.estimates === 1 ? "estimate" : "estimates"}
+                    </p>
+                  </div>
+                </CardBody>
+              </Card>
+            </Link>
           )}
         </div>
       ) : (

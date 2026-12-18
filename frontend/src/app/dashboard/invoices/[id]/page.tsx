@@ -25,7 +25,6 @@ import { Skeleton } from "@/components/ui/Skeleton";
 
 interface InvoiceDetail {
   id: number;
-  invoiceNumber: string;
   invoiceDate: string;
   partsTotal: string;
   labourTotal: string;
@@ -37,7 +36,7 @@ interface InvoiceDetail {
     jobCardNumber: string;
     kmAtService: number | null;
     complaint: string | null;
-    estimate?: { id: number } | null;
+    estimate?: { id: number; estimateNumber: string } | null;
     vehicle: {
       registrationNumber: string;
       make: string;
@@ -193,7 +192,7 @@ function InvoiceDetailPageContent() {
           </div>
           <div className="text-right text-sm">
             <p className="text-base font-bold tracking-wide">BILL</p>
-            <p className="font-mono font-semibold">{invoice.invoiceNumber}</p>
+            <p className="font-mono font-semibold">{invoice.jobCard.estimate?.estimateNumber ?? invoice.jobCard.jobCardNumber}</p>
             <p className="text-gray-500">{new Date(invoice.invoiceDate).toLocaleDateString()}</p>
           </div>
         </div>
@@ -340,7 +339,7 @@ function InvoiceDetailPageContent() {
             invoices={[
               {
                 id: invoice.id,
-                invoiceNumber: invoice.invoiceNumber,
+                invoiceNumber: invoice.jobCard.estimate?.estimateNumber ?? invoice.jobCard.jobCardNumber,
                 due: Math.round((Number(invoice.totalAmount) - Number(invoice.paymentAmount)) * 100) / 100,
               },
             ]}
@@ -367,7 +366,7 @@ function InvoiceDetailPageContent() {
                 customerName: jobCard.vehicle.customer.name,
                 registrationNumber: jobCard.vehicle.registrationNumber,
                 vehicle: `${jobCard.vehicle.make} ${jobCard.vehicle.model}`.trim(),
-                invoiceNumber: invoice.invoiceNumber,
+                invoiceNumber: invoice.jobCard.estimate?.estimateNumber ?? invoice.jobCard.jobCardNumber,
                 invoiceDate: invoice.invoiceDate,
                 total: Number(invoice.totalAmount),
                 paid: Number(invoice.paymentAmount),

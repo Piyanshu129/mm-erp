@@ -5,7 +5,7 @@ import { dailySeriesThisMonth, monthlySeriesSinceStart, periodFigures } from "..
 // The first two tabs of the Excel export: "Summary" (the app dashboard's
 // figures for today, this month and this financial year, plus each day of
 // this month) and "Dashboard" (one row per month with a bar chart).
-// Profit = bills − purchases, the same as the dashboard graph in the app.
+// Profit = payments received − purchases, the same as the dashboard graph in the app.
 
 export const DASHBOARD_SHEET = "Dashboard";
 
@@ -48,7 +48,7 @@ export async function addSummarySheets(workbook: ExcelJS.Workbook, now = new Dat
 
   // ---- Summary ----
   const ws = workbook.addWorksheet("Summary");
-  ws.columns = [{ width: 38 }, { width: 18 }, { width: 18 }, { width: 22 }, { width: 16 }];
+  ws.columns = [{ width: 38 }, { width: 18 }, { width: 18 }, { width: 22 }, { width: 16 }, { width: 16 }];
   ws.addRow(["Motors Mitra — Summary"]).font = { bold: true, size: 14 };
   ws.addRow([`Updated ${now.toLocaleString("en-IN")}`]).font = { italic: true, color: { argb: "FF6B7280" } };
   ws.addRow([]);
@@ -66,31 +66,38 @@ export async function addSummarySheets(workbook: ExcelJS.Workbook, now = new Dat
   figure("Estimates made", (f) => f.estimatesCount);
   figure("Estimates approved", (f) => f.estimatesApproved);
   figure("Estimate value", (f) => f.estimatesValue, true);
-  figure("Purchases (stock + expenses)", (f) => f.purchases, true);
+  figure("Purchases (all)", (f) => f.purchases, true);
   figure("   of which stock purchases", (f) => f.inventoryPurchases, true);
+  figure("   of which non-inventory items", (f) => f.nonInventoryPurchases, true);
   figure("   of which expenses", (f) => f.expenses, true);
   figure("Bills (sales)", (f) => f.sales, true);
-  figure("Profit (bills − purchases)", (f) => f.profit, true).font = { bold: true };
+  figure("Payments received", (f) => f.received, true);
+  figure("   of which outside work", (f) => f.outsideWork, true);
+  figure("Profit (received − purchases)", (f) => f.profit, true).font = { bold: true };
 
   ws.addRow([]);
   headerRow(ws.addRow(["Right now", "Count"]));
   boxed(ws.addRow(["Open job cards", today.openJobCards]));
   boxed(ws.addRow(["Items low on stock", today.lowStock]));
   boxed(ws.addRow(["Items out of stock", today.outOfStock]));
+  const due = ws.addRow(["Due on all bills", today.outstanding]);
+  boxed(due);
+  due.getCell(2).numFmt = MONEY;
 
   ws.addRow([]);
   ws.addRow([`Day by day — ${monthName}`]).font = { bold: true, size: 12 };
-  headerRow(ws.addRow(["Date", "Purchase", "Estimates", "Bills (sales)", "Profit"]));
+  headerRow(ws.addRow(["Date", "Purchase", "Estimates", "Bills (sales)", "Received", "Profit"]));
   for (const d of days) {
     const row = ws.addRow([
       new Date(`${d.key}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }),
       d.purchases,
       d.estimates,
       d.sales,
+      d.received,
       d.profit,
     ]);
     boxed(row);
-    for (const c of [2, 3, 4, 5]) row.getCell(c).numFmt = MONEY;
+    for (const c of [2, 3, 4, 5, 6]) row.getCell(c).numFmt = MONEY;
   }
   const sum = (rows: typeof days, f: (r: (typeof days)[number]) => number) =>
     Math.round(rows.reduce((t, r) => t + f(r), 0) * 100) / 100;
@@ -99,20 +106,22 @@ export async function addSummarySheets(workbook: ExcelJS.Workbook, now = new Dat
     sum(days, (r) => r.purchases),
     sum(days, (r) => r.estimates),
     sum(days, (r) => r.sales),
+    sum(days, (r) => r.received),
     sum(days, (r) => r.profit),
   ]);
   dayTotal.font = { bold: true };
   boxed(dayTotal);
-  for (const c of [2, 3, 4, 5]) dayTotal.getCell(c).numFmt = MONEY;
+  for (const c of [2, 3, 4, 5, 6]) dayTotal.getCell(c).numFmt = MONEY;
 
-  // ---- Dashboard: Sr. No. | Month | Purchase | Estimates | Profit ----
+  // ---- Dashboard: Sr. No. | Month | Purchase | Estimates | Profit | Received ----
+  // Received is last so the chart's columns (C to E) stay where they are.
   const dash = workbook.addWorksheet(DASHBOARD_SHEET, { views: [{ state: "frozen", ySplit: 1 }] });
-  dash.columns = [{ width: 8 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 }];
-  headerRow(dash.addRow(["Sr. No.", "Month", "Purchase", "Estimates", "Profit"]));
+  dash.columns = [{ width: 8 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }];
+  headerRow(dash.addRow(["Sr. No.", "Month", "Purchase", "Estimates", "Profit", "Received"]));
   months.forEach((m, i) => {
-    const row = dash.addRow([i + 1, m.label, m.purchases, m.estimates, m.profit]);
+    const row = dash.addRow([i + 1, m.label, m.purchases, m.estimates, m.profit, m.received]);
     boxed(row);
-    for (const c of [3, 4, 5]) row.getCell(c).numFmt = MONEY;
+    for (const c of [3, 4, 5, 6]) row.getCell(c).numFmt = MONEY;
   });
   const total = dash.addRow([
     "",
@@ -120,12 +129,13 @@ export async function addSummarySheets(workbook: ExcelJS.Workbook, now = new Dat
     sum(months, (r) => r.purchases),
     sum(months, (r) => r.estimates),
     sum(months, (r) => r.profit),
+    sum(months, (r) => r.received),
   ]);
   total.font = { bold: true };
   boxed(total);
-  for (const c of [3, 4, 5]) total.getCell(c).numFmt = MONEY;
+  for (const c of [3, 4, 5, 6]) total.getCell(c).numFmt = MONEY;
   const note = dash.addRow([]);
-  note.getCell(1).value = "Profit = bills (sales) − purchases, the same as the dashboard graph in the app.";
+  note.getCell(1).value = "Profit = payments received − purchases (stock, non-inventory and expenses), as in the app.";
   note.getCell(1).font = { italic: true, color: { argb: "FF6B7280" } };
 
   return { months: months.length };
@@ -185,8 +195,8 @@ const DRAWING_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
   `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
   `<xdr:twoCellAnchor>` +
-  `<xdr:from><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
-  `<xdr:to><xdr:col>18</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>22</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+  `<xdr:from><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+  `<xdr:to><xdr:col>19</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>22</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
   `<xdr:graphicFrame macro="">` +
   `<xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Monthly chart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
   `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>` +

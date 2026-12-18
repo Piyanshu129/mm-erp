@@ -158,7 +158,7 @@ export async function getVehicleServiceHistory(id: number) {
     include: {
       parts: true,
       labour: true,
-      invoices: { select: { id: true, invoiceNumber: true, payer: true, totalAmount: true } },
+      invoices: { select: { id: true, payer: true, totalAmount: true } },
       estimate: { select: { id: true, estimateNumber: true, status: true, approvalPhotoUrl: true } },
     },
     orderBy: { id: "desc" },

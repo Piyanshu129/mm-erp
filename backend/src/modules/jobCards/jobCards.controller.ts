@@ -98,6 +98,11 @@ export async function update(req: Request, res: Response) {
   res.json({ jobCard });
 }
 
+export async function remove(req: Request, res: Response) {
+  await jobCardsService.deleteJobCard(Number(req.params.id));
+  res.status(204).send();
+}
+
 // Photo of a signed slip: kind "trial" (vehicle trial with the customer) or
 // "gate-pass" (the vehicle may leave).
 export async function signOff(req: Request, res: Response) {

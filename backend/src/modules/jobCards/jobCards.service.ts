@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { NotFoundError, ConflictError } from "../../lib/errors";
+import { NotFoundError, ConflictError, plural } from "../../lib/errors";
 import { PageParams, toSkipTake } from "../../lib/pagination";
 import { JOB_CARD_STATUSES } from "../../lib/jobCardStatus";
 import { refreshVehicleService } from "../../lib/serviceSchedule";
+import { addStock } from "../../lib/stock";
 import { syncBills } from "../estimates/estimates.service";
 
 export const JOB_TYPES = [
@@ -40,7 +41,7 @@ const detailInclude = {
   assignedEmployee: { select: { id: true, name: true, role: true } },
   createdBy: { select: { id: true, name: true } },
   invoices: {
-    select: { id: true, invoiceNumber: true, payer: true, discount: true, totalAmount: true, paymentAmount: true },
+    select: { id: true, payer: true, discount: true, totalAmount: true, paymentAmount: true },
     orderBy: { id: "asc" as const },
   },
   estimate: {
@@ -234,6 +235,45 @@ export async function updateJobCard(id: number, input: JobCardUpdateInput, userI
     await refreshVehicleService(updated.vehicleId);
   }
   return updated;
+}
+
+// Admin-only. Removes a job card with its parts, labour, photos, estimate and
+// bills, and puts its inventory parts back into stock. Refused once money has
+// been received on it or a GST invoice made — those records have to stay.
+export async function deleteJobCard(id: number) {
+  const vehicleId = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM job_cards WHERE id = ${id} FOR UPDATE`;
+    // Locked too, so a payment can't arrive while the bills are being removed.
+    await tx.$queryRaw`SELECT id FROM invoices WHERE job_card_id = ${id} FOR UPDATE`;
+    const jobCard = await tx.jobCard.findUnique({
+      where: { id },
+      include: { estimate: true, parts: true, invoices: { include: { _count: { select: { payments: true } } } } },
+    });
+    if (!jobCard) throw new NotFoundError("Job card not found");
+
+    const gst = jobCard.estimate?.gstInvoiceNumber ?? jobCard.estimate?.insuranceGstInvoiceNumber;
+    if (gst) {
+      throw new ConflictError(`GST invoice ${gst} has been made from ${jobCard.jobCardNumber}, so it can't be deleted`);
+    }
+    const payments = jobCard.invoices.reduce((t, i) => t + i._count.payments, 0);
+    if (payments > 0) {
+      throw new ConflictError(
+        `${jobCard.jobCardNumber} has ${plural(payments, "payment")} recorded on its bill, so it can't be deleted — delete the payment first if it was entered by mistake`
+      );
+    }
+
+    for (const part of jobCard.parts) {
+      if (part.itemId != null) await addStock(tx, part.itemId, part.quantity);
+    }
+    await tx.invoice.deleteMany({ where: { jobCardId: id } });
+    await tx.estimate.deleteMany({ where: { jobCardId: id } });
+    await tx.jobCardPart.deleteMany({ where: { jobCardId: id } });
+    await tx.jobCardLabour.deleteMany({ where: { jobCardId: id } });
+    await tx.jobCardMedia.deleteMany({ where: { jobCardId: id } });
+    await tx.jobCard.delete({ where: { id } });
+    return jobCard.vehicleId;
+  });
+  await refreshVehicleService(vehicleId);
 }
 
 // A photo of a signed slip. The vehicle trial is signed off with the

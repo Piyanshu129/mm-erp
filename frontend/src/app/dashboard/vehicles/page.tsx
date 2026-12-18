@@ -6,7 +6,7 @@ import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { compressImage } from "@/lib/compressImage";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, Car, ClipboardPlus, Plus, Pencil } from "lucide-react";
+import { Search, Car, ClipboardPlus, Plus, Pencil, MessageCircle } from "lucide-react";
 import { apiFetch, apiFetchAll, ApiError } from "@/lib/api";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -22,11 +22,13 @@ import {
   InvoiceAccountCells,
   InvoiceAccountActions,
 } from "@/components/InvoiceAccountPanel";
+import { DueFilter, applyDueFilter, useDueFilter } from "@/components/DueFilter";
+import { DueReminder } from "@/components/DueReminder";
 import { EditableVehicle, FUEL_TYPES, TRANSMISSIONS, VehicleEditForm } from "@/components/VehicleEditForm";
 
 interface VehicleRow extends EditableVehicle {
   isActive: boolean;
-  customer: { id: number; name: string; mobile: string };
+  customer: { id: number; name: string; mobile: string; whatsapp?: string | null };
   account: InvoiceAccount;
 }
 
@@ -84,6 +86,10 @@ function VehiclesPageContent() {
   // The account panel (Pay / Payment history) for one vehicle.
   const [accountFor, setAccountFor] = useState<{ vehicle: VehicleRow; focusPay: boolean } | null>(null);
   const [editing, setEditing] = useState<VehicleRow | null>(null);
+
+  const [dueFilter, setDueFilter] = useDueFilter();
+  const [remindFor, setRemindFor] = useState<VehicleRow | null>(null);
+  const shown = applyDueFilter(vehicles, dueFilter);
 
   // quiet: refresh the amounts after a payment without blanking the table.
   async function load(query: string, quiet = false) {
@@ -449,9 +455,21 @@ function VehiclesPageContent() {
         />
       )}
 
+      {!loading && vehicles.length > 0 && <DueFilter value={dueFilter} onChange={setDueFilter} rows={shown} />}
+
+      {remindFor && (
+        <DueReminder
+          key={remindFor.id}
+          accountUrl={`/vehicles/${remindFor.id}/account`}
+          customerName={remindFor.customer.name}
+          mobile={remindFor.customer.whatsapp || remindFor.customer.mobile}
+          onClose={() => setRemindFor(null)}
+        />
+      )}
+
       {loading ? (
         <TableSkeleton cols={8} />
-      ) : vehicles.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState icon={Car} title="No vehicles found" description="Try a different search term, or add it as a new vehicle above." />
       ) : (
         <Table minWidth={1050}>
@@ -468,7 +486,7 @@ function VehiclesPageContent() {
             </tr>
           </thead>
           <tbody>
-            {vehicles.map((v) => (
+            {shown.map((v) => (
               <Tr key={v.id}>
                 <Td className="font-medium text-gray-900">{v.registrationNumber}</Td>
                 <Td>
@@ -508,6 +526,18 @@ function VehiclesPageContent() {
                       onPay={() => setAccountFor({ vehicle: v, focusPay: true })}
                       onHistory={() => setAccountFor({ vehicle: v, focusPay: false })}
                     />
+                    {v.account.balanceDue > 0.005 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRemindFor(v);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-green-700 hover:underline"
+                      >
+                        <MessageCircle className="h-3 w-3" /> WhatsApp reminder
+                      </button>
+                    )}
                   </div>
                 </Td>
               </Tr>

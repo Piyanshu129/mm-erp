@@ -135,7 +135,13 @@ export async function getEstimate(id: number) {
 export const ESTIMATE_PAYMENT_FILTERS = ["PENDING", "PAID", "OPEN"] as const;
 export type EstimatePaymentFilter = (typeof ESTIMATE_PAYMENT_FILTERS)[number];
 
-export async function listEstimates(page: PageParams, q: string | undefined, payment?: EstimatePaymentFilter) {
+export async function listEstimates(
+  page: PageParams,
+  q: string | undefined,
+  payment?: EstimatePaymentFilter,
+  // "YYYY-MM-DD" days on the workshop's calendar, both included.
+  dates: { from?: string; to?: string } = {}
+) {
   const due = { paymentAmount: { lt: prisma.invoice.fields.totalAmount } };
   const paymentWhere: Prisma.EstimateWhereInput | undefined =
     payment === "PENDING"
@@ -158,7 +164,16 @@ export async function listEstimates(page: PageParams, q: string | undefined, pay
         ],
       }
     : {};
-  const where: Prisma.EstimateWhereInput = paymentWhere ? { AND: [search, paymentWhere] } : search;
+  const estimateDate: Prisma.DateTimeFilter = {};
+  if (dates.from) estimateDate.gte = new Date(`${dates.from}T00:00:00`);
+  if (dates.to) {
+    const end = new Date(`${dates.to}T00:00:00`);
+    end.setDate(end.getDate() + 1);
+    estimateDate.lt = end;
+  }
+  const where: Prisma.EstimateWhereInput = {
+    AND: [search, paymentWhere ?? {}, dates.from || dates.to ? { estimateDate } : {}],
+  };
   const [total, estimates] = await Promise.all([
     prisma.estimate.count({ where }),
     prisma.estimate.findMany({
@@ -360,9 +375,8 @@ export async function syncBills(tx: Prisma.TransactionClient, jobCardId: number,
         data: { partsTotal, labourTotal, discount: billDiscount, totalAmount },
       });
     } else {
-      const created = await tx.invoice.create({
+      await tx.invoice.create({
         data: {
-          invoiceNumber: `PENDING-${jobCardId}-${payer}`,
           jobCardId,
           payer,
           partsTotal,
@@ -371,10 +385,6 @@ export async function syncBills(tx: Prisma.TransactionClient, jobCardId: number,
           totalAmount,
           createdById,
         },
-      });
-      await tx.invoice.update({
-        where: { id: created.id },
-        data: { invoiceNumber: `INV-${String(created.id).padStart(6, "0")}` },
       });
     }
   }

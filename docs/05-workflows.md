@@ -19,8 +19,9 @@ One purchase entry is one supplier and one bill, with **any number of items**. T
 
 This is the single most business-critical write in the system, and it's the piece that changed most in the September 2026 rework (see [02-database-schema.md](02-database-schema.md#purchasing--inventory-phase-3-reworked-september-2026) for the *why*). **The whole entry is one `prisma.$transaction`**: every line saves or none does. For example, if item 3 fails, a new item created for item 1 is rolled back too. For each line:
 
-1. **Inventory** `itemType` (`SPARE_PART`/`PAINT`/`TOOL`): if it's a new item, the `Item` is created first (Item Code derived from its own id). The item row is locked (`SELECT … FOR UPDATE`), the item's highest sticker number so far is read, and the `Purchase` row is created with the next range (`stickerFrom`/`stickerTo`; 10 of item `0001` after 8 earlier → `1.9`–`1.18`). `Item.currentStock` goes up by exactly that quantity, and `Item.purchaseCost`/`sellingPrice` are set to this purchase's values.
+1. **Inventory** `itemType` (`SPARE_PART`/`TOOL`/`ELECTRICAL`): if it's a new item, the `Item` is created first (Item Code derived from its own id). The item row is locked (`SELECT … FOR UPDATE`), the item's highest sticker number so far is read, and the `Purchase` row is created with the next range (`stickerFrom`/`stickerTo`; 10 of item `0001` after 8 earlier → `1.9`–`1.18`). `Item.currentStock` goes up by exactly that quantity, and `Item.purchaseCost`/`sellingPrice` are set to this purchase's values.
 2. **Expense** `itemType` (`TRAVEL`/`PETROL`/`FOOD`/`OTHERS`): just the `Purchase` row with a `description`. No `Item`, no stickers, no stock change.
+   A **non-inventory** line (`NON_INVENTORY`: paint, thinner, polish) is the same kind of row, with a typed item name, a quantity and a per-unit cost. It can go on a supplier's account, but doesn't have to.
 3. **Guardrail**: MRP (`sellingPrice`) can never be set below `purchaseCost`. It's checked here and again in `items.service.ts` for direct Item edits.
 
 After saving, the page lists every sticker number to write (`<item number>.<n>`, `lib/stickers.ts`) with a *Print stickers* button. Every error names the line it's about (`"Item 2: MRP cannot be lower than purchase cost"`), and the frontend runs the same checks before sending.
@@ -183,7 +184,7 @@ Since 2026-11-01 there's no draft invoice in the app. An `Invoice` row is the mo
 
 **Viewing and downloading:** the invoice page (`/dashboard/invoices/[id]`) has *Print* and *Download PDF*. The Invoices list has *View* and *Download* on every row. Download renders the on-screen invoice to an A4 PDF in the browser (`lib/invoicePdf.ts`, using `html2pdf.js`, which loads only when a download is requested). The file is named `<car number>_<DD-MM-YYYY>.pdf`, for example `HR06AB1234_30-09-2026.pdf`. The page title is set to the same name, so the browser's own Print → Save as PDF suggests it too. `?download=1` on the invoice page starts the download automatically; that's how the list's Download link works.
 
-One transaction: reads `parts`/`labour` **live** from the job card (safe because the job card is about to be locked by this same transaction), computes `partsTotal + labourTotal - discount` (discount validated to be within `[0, subtotal]`), creates the `Invoice` and assigns `INV-000123` — or, for a job card that was reopened, updates its existing invoice instead — and — critically — sets `JobCard.status = "INVOICED"` **in the same transaction**. This last write is what actually locks the job card; everything else (parts/labour services checking `isLocked()`) is downstream of it.
+One transaction: reads `parts`/`labour` **live** from the job card (safe because the job card is about to be locked by this same transaction), computes `partsTotal + labourTotal - discount` (discount validated to be within `[0, subtotal]`), creates the `Invoice` — or, for a job card that was reopened, updates its existing invoice instead — and — critically — sets `JobCard.status = "INVOICED"` **in the same transaction**. This last write is what actually locks the job card; everything else (parts/labour services checking `isLocked()`) is downstream of it.
 
 Invoice math is worth knowing precisely if you ever touch this: `Parts + Labour − Discount = Total`, no tax applied yet (`taxRate`/`taxAmount` columns exist but nothing writes to them — reserved for a future GST feature).
 
@@ -227,12 +228,12 @@ perDayRate = monthlySalary / daysInThatMonth
 availableLeave = openingLeave + monthlyLeaveAllowance
 unpaidLeaveDays = max(0, leaveDays - availableLeave)
 closingLeave = max(0, availableLeave - leaveDays)        → next month's openingLeave
-deductionDays = absentDays + 0.5 × halfDays + unpaidLeaveDays
+paidDays = presentDays + 0.5 × halfDays + (leaveDays - unpaidLeaveDays)
 advances = sum of EmployeeAdvance.amount charged to this month
-netSalary = max(0, monthlySalary - deductionDays × perDayRate - advances)
+netSalary = max(0, monthlySalary × paidDays / daysInThatMonth - advances)
 ```
 
-**Half days** (`HALF_DAY`, since 2026-10-20) deduct half a day's pay. **Unused leave carries forward** (`salary.service.ts#leaveBalanceFor`): each month opens with the previous month's closing balance, starting at 0 in the employee's first month (the later of joining and their first attendance mark). A month whose salary has been calculated stores its `openingLeaveBalance`/`closingLeaveBalance`, and later months use that stored closing figure — so a balance is never counted twice and a calculated month never shifts. Months not yet calculated are worked out from their attendance.
+**Only marked days are paid** (since 2026-12-14): a day nobody marked, weekly offs and holidays included, is not paid. **Half days** (`HALF_DAY`) count as half a paid day. **Unused leave carries forward** (`salary.service.ts#leaveBalanceFor`): each month opens with the previous month's closing balance, starting at 0 in the employee's first month (the later of joining and their first attendance mark). A month whose salary has been calculated stores its `openingLeaveBalance`/`closingLeaveBalance`, and later months use that stored closing figure — so a balance is never counted twice and a calculated month never shifts. Months not yet calculated are worked out from their attendance.
 
 **Optional in/out times** (`Attendance.inTime`/`outTime`, "HH:MM") can be entered on the sheet once the day's status is marked; out must be after in. **Advances** take an optional remark (`notes`).
 
@@ -263,3 +264,17 @@ Three completely different artifacts, covered fully in [06-deployment-and-ops.md
 - **JSON backup** (`GET /backup`, Admin-only) — a full logical dump of every business table via Prisma, on demand.
 - **CLI restore** (`backend/scripts/restore.ts`, not an HTTP route) — deliberately not a one-click web action; refuses to run against a database that already has any data in any of the backed-up tables, specifically so it can't be used to accidentally clobber a live system.
 - **Excel export** (`GET /backup/excel`) — a read-only, auto-regenerating (~60s) human-readable mirror, one tab per table, after a **Summary** tab and a **Dashboard** tab (month by month, with a bar chart). Never used for restore; purely a reference artifact that happens to also satisfy the original spec's "Excel/Google Sheets mirror" requirement.
+
+## Profit, dues and reminders (2026-12-14)
+
+- **Profit** = customer and insurance payments actually received in the period (by payment date, part payments included, discounts excluded) − everything bought or spent in it (stock, non-inventory items, expenses). Salaries and advances are not part of it. The dashboard, its graph and the Excel Summary/Dashboard sheets all use this (`reports.service.ts`).
+- **Total due** on the dashboard is the unpaid balance of every bill, whenever it was made, split into customer and insurance.
+- **Due reminders**: Customers and Vehicles can be filtered and sorted by due amount, and **WhatsApp reminder** writes one message listing every pending estimate of that customer or vehicle.
+
+## Deleting a job card
+
+Admin-only (`DELETE /job-cards/:id`), after a confirmation. It removes the job card with its parts, labour, photo records, estimate and unpaid bills, and returns inventory parts to stock. It is refused once a payment is recorded on its bill or a GST invoice has been made from its estimate.
+
+## Outside work (without a job card), 2026-12-18
+
+**Outside Work** (`/dashboard/outside-work`, `/outside-work`) records money received for work with no job card, such as a jump start or an electrical fault: date, work done, amount, and optionally customer, mobile, vehicle, payment mode, reference and notes. No bill or stock is created. The amount counts as received money and profit on the date of the work, and shows in the daily report, the Excel export ("Outside Work" sheet) and the backup. Anyone with Job Cards or Bills & Payments access can add an entry; only an admin can edit or delete one.

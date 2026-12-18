@@ -115,14 +115,26 @@ interface Daily {
     collectionsTotal: number;
     collectionsDiscount?: number;
     collectionsByMode: { mode: string; amount: number }[];
+    outsideWorkTotal?: number;
     purchaseCount: number;
     purchaseTotal: number;
     inventoryPurchaseTotal: number;
+    nonInventoryTotal?: number;
     expenseTotal: number;
   };
   estimates: EstimateRow[];
   sales: Sale[];
   collections: Collection[];
+  outsideWork?: {
+    id: number;
+    workDate: string;
+    description: string;
+    customerName: string | null;
+    vehicleNumber: string | null;
+    amount: number;
+    paymentMode: string | null;
+    receivedBy: string | null;
+  }[];
   purchases: PurchaseLine[];
 }
 
@@ -332,9 +344,11 @@ export function DailyReport() {
             { Item: "Bills being revised (not in totals)", Value: s.beingRevisedCount },
             { Item: "Payments received", Value: s.collectionsTotal },
             ...s.collectionsByMode.map((m) => ({ Item: `  by ${mode(m.mode)}`, Value: m.amount })),
+            { Item: "Outside work (without job card)", Value: s.outsideWorkTotal ?? 0 },
             { Item: "Purchase lines", Value: s.purchaseCount },
             { Item: "Purchases total", Value: s.purchaseTotal },
             { Item: "  Inventory", Value: s.inventoryPurchaseTotal },
+            { Item: "  Non-inventory items", Value: s.nonInventoryTotal ?? 0 },
             { Item: "  Expenses", Value: s.expenseTotal },
           ],
         },
@@ -424,6 +438,19 @@ export function DailyReport() {
           })),
         },
         {
+          name: "Outside Work",
+          columns: ["Date", "Work Done", "Customer", "Vehicle", "Amount", "Mode", "Received By"],
+          rows: (data.outsideWork ?? []).map((w) => ({
+            Date: new Date(w.workDate).toLocaleDateString("en-IN"),
+            "Work Done": w.description,
+            Customer: w.customerName,
+            Vehicle: w.vehicleNumber,
+            Amount: w.amount,
+            Mode: mode(w.paymentMode),
+            "Received By": w.receivedBy,
+          })),
+        },
+        {
           name: "Purchases",
           columns: ["Entry No.", "Category", "Type", "Supplier", "Item Code", "Item / Expense", "Brand", "Specification", "Qty", "UOM", "Rate", "Amount", "Payment Status", "Remarks"],
           rows: data.purchases.map((p) => ({
@@ -473,7 +500,8 @@ export function DailyReport() {
       `Estimates: ${s.estimatesCount} (${s.estimatesApproved} approved) — ${formatINR(s.estimatesTotal)}`,
       `Bills: ${s.salesCount} — ${formatINR(s.salesTotal)} (received ${formatINR(s.salesReceived)}, outstanding ${formatINR(s.salesOutstanding)})`,
       `Payments received: ${formatINR(s.collectionsTotal)}`,
-      `Purchases: ${formatINR(s.purchaseTotal)} (stock ${formatINR(s.inventoryPurchaseTotal)}, expenses ${formatINR(s.expenseTotal)})`,
+      `Outside work: ${formatINR(s.outsideWorkTotal ?? 0)}`,
+      `Purchases: ${formatINR(s.purchaseTotal)} (stock ${formatINR(s.inventoryPurchaseTotal)}, non-inventory ${formatINR(s.nonInventoryTotal ?? 0)}, expenses ${formatINR(s.expenseTotal)})`,
     ].join("\n");
     setSharing(true);
     try {
@@ -608,8 +636,10 @@ export function DailyReport() {
                 ].join(" · ") || undefined
               }
             />
+            <Tile label="Outside work" value={formatINR(s.outsideWorkTotal ?? 0)} tone="green" />
             <Tile label={`Purchases (${s.purchaseCount} lines)`} value={formatINR(s.purchaseTotal)} />
             <Tile label="Inventory" value={formatINR(s.inventoryPurchaseTotal)} />
+            <Tile label="Non-inventory items" value={formatINR(s.nonInventoryTotal ?? 0)} />
             <Tile label="Expenses" value={formatINR(s.expenseTotal)} />
             {s.beingRevisedCount > 0 && (
               <Tile label="Bills being revised" value={String(s.beingRevisedCount)} sub="Job card reopened — not in the sales totals" />
@@ -684,6 +714,29 @@ export function DailyReport() {
               )}
             </CardBody>
           </Card>
+
+          {!!data.outsideWork?.length && (
+            <Card>
+              <CardBody className="space-y-2">
+                <p className="text-base font-semibold text-gray-900">Outside work (without job card)</p>
+                <ul className="divide-y divide-gray-100 text-sm">
+                  {data.outsideWork.map((w) => (
+                    <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                      <span>
+                        {new Date(w.workDate).toLocaleDateString("en-IN")} · {w.description}
+                        {(w.customerName || w.vehicleNumber) && (
+                          <span className="text-gray-500"> — {[w.customerName, w.vehicleNumber].filter(Boolean).join(" · ")}</span>
+                        )}
+                      </span>
+                      <span className="font-medium">
+                        {formatINR(w.amount)} <span className="text-xs font-normal text-gray-500">{mode(w.paymentMode)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </CardBody>
+            </Card>
+          )}
 
           <Card>
             <CardBody className="space-y-2">

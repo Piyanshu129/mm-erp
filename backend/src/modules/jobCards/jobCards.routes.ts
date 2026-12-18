@@ -8,6 +8,7 @@ import * as estimatesController from "../estimates/estimates.controller";
 import { validateBody } from "../../middleware/validate";
 import { authenticate } from "../../middleware/authenticate";
 import { requirePermission } from "../../middleware/requirePermission";
+import { authorize } from "../../middleware/authorize";
 import { asyncHandler } from "../../middleware/errorHandler";
 import { uploadImage, uploadMedia } from "../../middleware/upload";
 
@@ -30,6 +31,9 @@ jobCardsRouter.patch(
   validateBody(jobCardsController.updateJobCardSchema),
   asyncHandler(jobCardsController.update)
 );
+
+// Deleting a whole job card is admin-only.
+jobCardsRouter.delete("/:id", authorize("ADMIN"), asyncHandler(jobCardsController.remove));
 
 jobCardsRouter.post(
   "/:jobCardId/parts",

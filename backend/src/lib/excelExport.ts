@@ -363,7 +363,6 @@ async function invoicesSheet(): Promise<SheetSpec> {
     columns: [
       { header: "Estimate No.", key: "estimateNumber", width: 14 },
       { header: "Bill To", key: "payer", width: 12 },
-      { header: "Bill No.", key: "invoiceNumber", width: 14 },
       { header: "Date", key: "invoiceDate", width: 18 },
       { header: "Job Card No.", key: "jobCardNumber", width: 14 },
       { header: "Vehicle", key: "vehicleRegistration", width: 16 },
@@ -379,7 +378,6 @@ async function invoicesSheet(): Promise<SheetSpec> {
     rows: invoices.map((inv) => ({
       estimateNumber: inv.jobCard.estimate?.estimateNumber ?? null,
       payer: inv.payer === "INSURANCE" ? "Insurance" : "Customer",
-      invoiceNumber: inv.invoiceNumber,
       invoiceDate: inv.invoiceDate,
       jobCardNumber: inv.jobCard.jobCardNumber,
       vehicleRegistration: inv.jobCard.vehicle.registrationNumber,
@@ -409,7 +407,6 @@ async function invoicePaymentsSheet(): Promise<SheetSpec> {
       { header: "Date", key: "paymentDate", width: 18 },
       { header: "Estimate No.", key: "estimateNumber", width: 14 },
       { header: "Bill To", key: "payer", width: 12 },
-      { header: "Bill No.", key: "invoiceNumber", width: 14 },
       { header: "Vehicle", key: "vehicleRegistration", width: 16 },
       { header: "Customer", key: "customerName", width: 20 },
       { header: "Amount", key: "amount", width: 12 },
@@ -424,7 +421,6 @@ async function invoicePaymentsSheet(): Promise<SheetSpec> {
       paymentDate: p.paymentDate,
       estimateNumber: p.invoice.jobCard.estimate?.estimateNumber ?? null,
       payer: p.invoice.payer === "INSURANCE" ? "Insurance" : "Customer",
-      invoiceNumber: p.invoice.invoiceNumber,
       vehicleRegistration: p.invoice.jobCard.vehicle.registrationNumber,
       customerName: p.invoice.jobCard.vehicle.customer.name,
       amount: n(p.amount),
@@ -516,6 +512,7 @@ async function salaryPaymentsSheet(): Promise<SheetSpec> {
       { header: "Half Days", key: "halfDays", width: 10 },
       { header: "Absent Days", key: "absentDays", width: 12 },
       { header: "Leave Days", key: "leaveDays", width: 12 },
+      { header: "Paid Days", key: "paidDays", width: 11 },
       { header: "Leave Carried In", key: "openingLeaveBalance", width: 14 },
       { header: "Leave Carried Out", key: "closingLeaveBalance", width: 14 },
       { header: "Gross Salary", key: "grossSalary", width: 14 },
@@ -534,6 +531,7 @@ async function salaryPaymentsSheet(): Promise<SheetSpec> {
       halfDays: s.halfDays,
       absentDays: s.absentDays,
       leaveDays: s.leaveDays,
+      paidDays: n(s.paidDays),
       openingLeaveBalance: n(s.openingLeaveBalance),
       closingLeaveBalance: n(s.closingLeaveBalance),
       grossSalary: n(s.grossSalary),
@@ -543,6 +541,39 @@ async function salaryPaymentsSheet(): Promise<SheetSpec> {
       paymentDate: s.paymentDate,
       paymentMode: s.paymentMode,
       paymentBy: s.paymentBy,
+    })),
+  };
+}
+
+async function outsideWorkSheet(): Promise<SheetSpec> {
+  const entries = await prisma.outsideWork.findMany({ include: { createdBy: true }, orderBy: [{ workDate: "asc" }, { id: "asc" }] });
+  return {
+    name: "Outside Work",
+    columns: [
+      { header: "Date", key: "workDate", width: 14 },
+      { header: "Work Done", key: "description", width: 30 },
+      { header: "Customer", key: "customerName", width: 20 },
+      { header: "Mobile", key: "mobile", width: 14 },
+      { header: "Vehicle", key: "vehicleNumber", width: 16 },
+      { header: "Amount", key: "amount", width: 12 },
+      { header: "Payment Mode", key: "paymentMode", width: 14 },
+      { header: "Reference", key: "reference", width: 18 },
+      { header: "Received By", key: "receivedBy", width: 16 },
+      { header: "Done By", key: "createdByName", width: 16 },
+      { header: "Notes", key: "notes", width: 26 },
+    ],
+    rows: entries.map((e) => ({
+      workDate: e.workDate,
+      description: e.description,
+      customerName: e.customerName,
+      mobile: e.mobile,
+      vehicleNumber: e.vehicleNumber,
+      amount: n(e.amount),
+      paymentMode: e.paymentMode,
+      reference: e.reference,
+      receivedBy: e.receivedBy,
+      createdByName: e.createdBy.name,
+      notes: e.notes,
     })),
   };
 }
@@ -640,6 +671,7 @@ export async function regenerateExcelExport(): Promise<void> {
     jobCardLabourSheet(),
     invoicesSheet(),
     invoicePaymentsSheet(),
+    outsideWorkSheet(),
     employeesSheet(),
     attendanceSheet(),
     salaryPaymentsSheet(),
