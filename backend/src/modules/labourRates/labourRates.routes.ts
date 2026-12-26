@@ -52,6 +52,14 @@ labourRatesRouter.patch(
     res.json({ service: await service.updateService(Number(req.params.id), req.body) });
   })
 );
+labourRatesRouter.delete(
+  "/services/:id",
+  authorize("ADMIN"),
+  asyncHandler(async (req: Request, res: Response) => {
+    await service.deleteService(Number(req.params.id));
+    res.json({ ok: true });
+  })
+);
 
 labourRatesRouter.get(
   "/vehicles",
@@ -75,6 +83,14 @@ labourRatesRouter.patch(
   validateBody(z.object({ category: categorySchema.optional(), isActive: z.boolean().optional() })),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ vehicle: await service.updateVehicleCategory(Number(req.params.id), req.body) });
+  })
+);
+labourRatesRouter.delete(
+  "/vehicles/:id",
+  authorize("ADMIN"),
+  asyncHandler(async (req: Request, res: Response) => {
+    await service.deleteVehicleCategory(Number(req.params.id));
+    res.json({ ok: true });
   })
 );
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Pencil, Plus, Wrench } from "lucide-react";
+import { Pencil, Plus, Trash2, Wrench } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { RequireAuth } from "@/components/RequireAuth";
@@ -88,6 +88,18 @@ function ServicesTab({ isAdmin, names }: { isAdmin: boolean; names: Record<strin
     await load();
   }
 
+  async function remove(s: LabourService) {
+    if (!window.confirm(`Delete "${s.name}" from the labour rate list?\n\nJob cards and bills that already use it are not changed. To keep it but stop it showing on job cards, use Hide instead.`)) return;
+    setError(null);
+    try {
+      await apiFetch(`/labour-rates/services/${s.id}`, { method: "DELETE" });
+      if (editing === s.id) setEditing(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete");
+    }
+  }
+
   const term = q.trim().toLowerCase();
   const shown = services.filter((s) => !term || `${s.code} ${s.name} ${s.workContent ?? ""}`.toLowerCase().includes(term));
 
@@ -105,6 +117,7 @@ function ServicesTab({ isAdmin, names }: { isAdmin: boolean; names: Record<strin
         {CATEGORIES.filter((c) => c !== "E").map((c) => `${c}: ${names[c] ?? ""}`).join(" · ")}. Category E is quoted by hand. Rates are for labour only; parts and oils are extra.
       </p>
 
+      {error && editing == null && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {editing != null && (
         <Card className="max-w-2xl">
           <CardBody>
@@ -181,6 +194,9 @@ function ServicesTab({ isAdmin, names }: { isAdmin: boolean; names: Record<strin
                       <button type="button" onClick={() => toggle(s)} className="text-xs text-gray-600 hover:underline">
                         {s.isActive ? "Hide" : "Show"}
                       </button>
+                      <button type="button" onClick={() => remove(s)} className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline">
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
                     </div>
                   </Td>
                 )}
@@ -218,6 +234,17 @@ function VehiclesTab({ isAdmin, names }: { isAdmin: boolean; names: Record<strin
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save");
+    }
+  }
+
+  async function remove(v: VehicleRow) {
+    if (!window.confirm(`Delete ${v.make} ${v.model} from the car category list?\n\nOnly the list entry goes; no vehicle, job card or bill is changed.`)) return;
+    setError(null);
+    try {
+      await apiFetch(`/labour-rates/vehicles/${v.id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete");
     }
   }
 
@@ -295,9 +322,14 @@ function VehiclesTab({ isAdmin, names }: { isAdmin: boolean; names: Record<strin
                 </Td>
                 {isAdmin && (
                   <Td>
-                    <button type="button" onClick={() => change(v, { isActive: !v.isActive })} className="text-xs text-gray-600 hover:underline">
-                      {v.isActive ? "Hide" : "Show"}
-                    </button>
+                    <div className="flex justify-end gap-3 whitespace-nowrap">
+                      <button type="button" onClick={() => change(v, { isActive: !v.isActive })} className="text-xs text-gray-600 hover:underline">
+                        {v.isActive ? "Hide" : "Show"}
+                      </button>
+                      <button type="button" onClick={() => remove(v)} className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline">
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </Td>
                 )}
               </Tr>

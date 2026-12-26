@@ -52,6 +52,22 @@ export async function updateService(id: number, input: Partial<ServiceInput>) {
   return prisma.labourService.update({ where: { id }, data: input });
 }
 
+// Job cards copy the rate when labour is added, so deleting a service from
+// the list never changes an existing job card or bill.
+export async function deleteService(id: number) {
+  if (!(await prisma.labourService.findUnique({ where: { id }, select: { id: true } }))) {
+    throw new NotFoundError("Service not found");
+  }
+  await prisma.labourService.delete({ where: { id } });
+}
+
+export async function deleteVehicleCategory(id: number) {
+  if (!(await prisma.vehicleCategory.findUnique({ where: { id }, select: { id: true } }))) {
+    throw new NotFoundError("Car not found");
+  }
+  await prisma.vehicleCategory.delete({ where: { id } });
+}
+
 export async function listVehicleCategories(q?: string) {
   return prisma.vehicleCategory.findMany({
     where: q
