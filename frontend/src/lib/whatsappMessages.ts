@@ -99,9 +99,11 @@ export function combinedReminder(d: { customerName: string; bills: PendingBill[]
   ].join("\n");
 }
 
+// The odometer request — in English, then the same in Hindi.
 export function kmRequest(d: { customerName: string; registrationNumber: string; vehicle: string; lastKm: number | null }): string {
+  const vehicle = `${d.registrationNumber}${d.vehicle ? ` (${d.vehicle})` : ""}`;
   return [
-    `Dear ${d.customerName},`,
+    `Dear ${d.customerName} Ji,`,
     "",
     `Greetings from Motors Mitra. To plan the next service for your vehicle ${d.registrationNumber}${d.vehicle ? ` (${d.vehicle})` : ""} on time, could you please share its current odometer (KM) reading?`,
     d.lastKm != null ? `The last reading we have is ${d.lastKm.toLocaleString("en-IN")} km.` : "",
@@ -110,6 +112,20 @@ export function kmRequest(d: { customerName: string; registrationNumber: string;
     "",
     "Thank you,",
     "Motors Mitra",
+    "",
+    "------------------------------",
+    "",
+    `प्रिय ${d.customerName} जी,`,
+    "",
+    "मोटर्स मित्रा की ओर से नमस्कार।",
+    "",
+    `आपकी गाड़ी ${vehicle} की अगली सर्विस समय पर प्लान करने के लिए कृपया गाड़ी का वर्तमान किलोमीटर (KM) रीडिंग साझा करें।`,
+    d.lastKm != null ? `हमारे रिकॉर्ड के अनुसार आपकी गाड़ी की पिछली रीडिंग ${d.lastKm.toLocaleString("en-IN")} KM थी।` : "",
+    "",
+    "आप चाहें तो गाड़ी के डैशबोर्ड की फोटो भी भेज सकते हैं, जिसमें किलोमीटर रीडिंग दिखाई दे रही हो।",
+    "",
+    "धन्यवाद!",
+    "मोटर्स मित्रा",
   ]
     .filter((line, i, all) => !(line === "" && all[i - 1] === ""))
     .join("\n");
