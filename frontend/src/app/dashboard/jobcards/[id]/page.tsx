@@ -40,6 +40,7 @@ import { TrialAgreement } from "@/components/TrialAgreement";
 import { JOB_TYPE_LABELS } from "@/lib/jobTypes";
 import { formatINR } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
+import { LabourPicker } from "@/components/LabourPicker";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
 import { deleteJobCardText } from "@/lib/jobCardStatus";
 import { hasPermission } from "@/lib/permissions";
@@ -121,6 +122,7 @@ interface JobCardDetail {
   gatePassAt?: string | null;
   createdAt: string;
   vehicle: {
+    id: number;
     registrationNumber: string;
     make: string;
     model: string;
@@ -1323,6 +1325,14 @@ function JobCardDetailPageContent() {
         {!locked && (
           <Card className="mb-3 max-w-2xl">
             <CardBody>
+              <LabourPicker
+                vehicleId={jobCard.vehicle.id}
+                existing={jobCard.labour.map((l) => l.description)}
+                onPick={(p) => {
+                  setLabourDesc(p.description);
+                  setLabourRate(p.rate);
+                }}
+              />
               <form onSubmit={handleAddLabour} className="grid grid-cols-1 gap-2 sm:grid-cols-5">
                 <Input
                   placeholder="Description"

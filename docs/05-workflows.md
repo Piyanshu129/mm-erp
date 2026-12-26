@@ -278,3 +278,17 @@ Admin-only (`DELETE /job-cards/:id`), after a confirmation. It removes the job c
 ## Outside work (without a job card), 2026-12-18
 
 **Outside Work** (`/dashboard/outside-work`, `/outside-work`) records money received for work with no job card, such as a jump start or an electrical fault: date, work done, amount, and optionally customer, mobile, vehicle, payment mode, reference and notes. No bill or stock is created. The amount counts as received money and profit on the date of the work, and shows in the daily report, the Excel export ("Outside Work" sheet) and the backup. Anyone with Job Cards or Bills & Payments access can add an entry; only an admin can edit or delete one.
+
+## Labour rate list (2026-12-26)
+
+`/dashboard/labour-rates` (`/labour-rates`) holds 90 labour services (`LabourService`, code `LAB-001`...) with a rate for each vehicle category A to D, and 287 car models with their category (`VehicleCategory`, A to E). Both were loaded by the migration `20261226090000_labour_rates` from `Labour cost.xlsx`; an admin edits them on the page (new services, new rates, a car's category, hide/show). Category E (luxury) has no rates and is quoted by hand.
+
+On a job card, **Pick from the labour rate list** (`components/LabourPicker.tsx`) searches a service and fills its description and the rate for the car's category (still editable). The category comes from the vehicle's make and model (`categoryForVehicle`: the exact model, or the longest listed model the car's model starts with, so "Swift VXI" is a Swift; "Maruti" matches "Maruti Suzuki"); a car not in the list gets its category chosen by hand. A warning shows when the normal service package (LAB-001) and the oil/filter lines it includes (LAB-002 to LAB-005) would both be billed. Rates are labour only. The two tables are in the backup; on restore they replace the starting values.
+
+## Staying signed in (2026-12-26)
+
+A session renews its access token (every 15 minutes) through the refresh cookie. A page that made several requests as the token expired renewed it several times at once and the later renewals failed, leaving the screen open but signed out ("Missing access token"). Renewals now run one at a time (`lib/api.ts#tryRefresh`), and a session that really can't be renewed sends the user to the login page.
+
+## Password for GST invoices (2026-12-26)
+
+Generating a GST invoice number (`POST /estimates/:id/gst-invoice`) and changing one (`PATCH /estimates/:id/gst-invoice-number`) need the signed-in user's own password in the request (`password`); the server checks it (`users.service.ts#verifyOwnPassword`, 403 "The password is wrong"). The estimate page asks for it in a small form before it generates one invoice, both invoices of an accidental claim, or saves a changed number.

@@ -870,13 +870,13 @@ function ClaimGstOverview({
   });
   const toMake = sides.filter((s) => !s.number && s.lines > 0);
 
-  async function generateBoth() {
-    if (
-      !window.confirm(
-        `Generate ${toMake.length === 2 ? "both GST invoice numbers (customer and insurance company)" : "the remaining GST invoice number"}? After this the HSN/SAC and GST %, who pays for each line, and the estimate's lines can't be changed, and the job card can't be reopened.`
-      )
-    )
-      return;
+  // The signed-in user's own password is asked before GST invoices are made.
+  const [askPassword, setAskPassword] = useState(false);
+  const [password, setPassword] = useState("");
+
+  async function generateBoth(e?: FormEvent) {
+    e?.preventDefault();
+    if (!password) return;
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -902,11 +902,13 @@ function ClaimGstOverview({
         onUpdated(body.estimate);
       }
       for (const s of toMake) {
-        const body = await apiFetch(`/estimates/${estimate.id}/gst-invoice`, { method: "POST", body: JSON.stringify({ payer: s.payer }) });
+        const body = await apiFetch(`/estimates/${estimate.id}/gst-invoice`, { method: "POST", body: JSON.stringify({ payer: s.payer, password }) });
         onUpdated(body.estimate);
         made.push(s.payer === "CUSTOMER" ? body.estimate.gstInvoiceNumber : body.estimate.insuranceGstInvoiceNumber);
       }
       setNotice(`Generated ${made.join(" and ")}.`);
+      setAskPassword(false);
+      setPassword("");
     } catch (err) {
       const side = toMake[made.length];
       if (side) onShow(side.payer);
@@ -949,9 +951,33 @@ function ClaimGstOverview({
         {notice && <p className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
         {toMake.length > 0 && (
           <div className="space-y-1">
-            <Button type="button" size="sm" onClick={generateBoth} disabled={busy || !closed}>
-              {busy ? "Generating..." : toMake.length === 2 ? "Generate both GST invoices" : "Generate the remaining GST invoice"}
+            <Button type="button" size="sm" onClick={() => setAskPassword(true)} disabled={busy || !closed || askPassword}>
+              {toMake.length === 2 ? "Generate both GST invoices" : "Generate the remaining GST invoice"}
             </Button>
+            {askPassword && (
+              <form onSubmit={generateBoth} className="flex flex-wrap items-end gap-2 rounded-md bg-amber-50 p-3">
+                <div>
+                  <Label>Your password</Label>
+                  <Input
+                    type="password"
+                    autoFocus
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-56"
+                  />
+                </div>
+                <Button type="submit" size="sm" disabled={busy || !password}>
+                  {busy ? "Generating..." : "Confirm and generate"}
+                </Button>
+                <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => { setAskPassword(false); setPassword(""); }}>
+                  Cancel
+                </Button>
+                <p className="w-full text-xs text-gray-700">
+                  After this the HSN/SAC and GST %, who pays for each line and the estimate&apos;s lines can&apos;t be changed, and the job card can&apos;t be reopened.
+                </p>
+              </form>
+            )}
             <p className="text-xs text-gray-500">
               {closed
                 ? "Set who pays for each line on the Customer / Insurance tab first. Each invoice uses the GST details saved for it below."

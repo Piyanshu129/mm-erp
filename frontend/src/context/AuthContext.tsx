@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
-import { apiFetch, setAccessToken, tryRefresh, CurrentUser, ApiError } from "@/lib/api";
+import { apiFetch, setAccessToken, tryRefresh, onSessionLost, CurrentUser, ApiError } from "@/lib/api";
 
 interface AuthContextValue {
   user: CurrentUser | null;
@@ -21,6 +21,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // On first load there's no access token in memory yet (it's never
   // persisted client-side), so attempt a silent refresh using the
   // httpOnly cookie before deciding the user is logged out.
+  useEffect(() => {
+    onSessionLost(() => setUser(null));
+    return () => onSessionLost(null);
+  }, []);
+
   useEffect(() => {
     (async () => {
       const refreshed = await tryRefresh();

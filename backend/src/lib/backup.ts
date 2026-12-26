@@ -29,10 +29,17 @@ export const BACKUP_TABLES = [
   "odometerReading",
   "paymentAudit",
   "outsideWork",
+  "labourService",
+  "vehicleCategory",
   "appSetting",
 ] as const;
 
 export type BackupTable = (typeof BACKUP_TABLES)[number];
+
+// Filled by a migration with starting values, so never empty after setup. A
+// backup that has them replaces the starting values; one made before they
+// existed leaves them as they are.
+const STARTER_TABLES: readonly BackupTable[] = ["labourService", "vehicleCategory"];
 
 export interface BackupBundle {
   generatedAt: string;
@@ -185,6 +192,10 @@ export async function restoreFromBundle(original: BackupBundle): Promise<Record<
       // constraints (emails, item codes, etc.) in confusing ways, so this
       // only ever runs against tables that are already empty.
       for (const table of [...BACKUP_TABLES].reverse()) {
+        if (STARTER_TABLES.includes(table)) {
+          if ((bundle.tables[table] ?? []).length > 0) await (tx[table] as any).deleteMany();
+          continue;
+        }
         const existing = await (tx[table] as any).count();
         if (existing > 0) {
           throw new Error(
@@ -207,6 +218,12 @@ export async function restoreFromBundle(original: BackupBundle): Promise<Record<
       // sequence — without this, the very next normal insert could collide
       // with a restored id.
       for (const table of BACKUP_TABLES) {
+        // A table keyed by something other than a serial id (app_settings) has no sequence.
+        // (Asked through information_schema: a query that fails would abort the whole restore.)
+        const hasId = await tx.$queryRawUnsafe<{ x: number }[]>(
+          `SELECT 1 AS x FROM information_schema.columns WHERE table_name = '${tableNameFor(table)}' AND column_name = 'id' AND table_schema = current_schema()`
+        );
+        if (hasId.length === 0) continue;
         await tx.$executeRawUnsafe(`
           SELECT setval(
             pg_get_serial_sequence('"${tableNameFor(table)}"', 'id'),
@@ -247,6 +264,8 @@ function tableNameFor(table: BackupTable): string {
     odometerReading: "odometer_readings",
     paymentAudit: "payment_audits",
     outsideWork: "outside_works",
+    labourService: "labour_services",
+    vehicleCategory: "vehicle_categories",
     appSetting: "app_settings",
   };
   return map[table];

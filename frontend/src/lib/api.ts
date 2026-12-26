@@ -168,13 +168,34 @@ export async function apiFetchFile(path: string, filename: string): Promise<File
   return new File([blob], filename, { type: blob.type || "application/octet-stream" });
 }
 
-export async function tryRefresh(): Promise<boolean> {
-  try {
-    const body = await apiFetch("/auth/refresh", { method: "POST" }, true);
-    setAccessToken(body.accessToken);
-    return true;
-  } catch {
-    setAccessToken(null);
-    return false;
+// Called when a session that was working can no longer be renewed, so the app
+// can send the user back to the login page instead of leaving a dead screen.
+let sessionLostHandler: (() => void) | null = null;
+export function onSessionLost(handler: (() => void) | null) {
+  sessionLostHandler = handler;
+}
+
+// One renewal at a time. Each renewal replaces the refresh cookie, so two
+// at once (a page makes several requests when its token has just expired)
+// would make the second one fail and wrongly end the session.
+let refreshing: Promise<boolean> | null = null;
+
+export function tryRefresh(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = (async () => {
+      try {
+        const body = await apiFetch("/auth/refresh", { method: "POST" }, true);
+        setAccessToken(body.accessToken);
+        return true;
+      } catch (err) {
+        setAccessToken(null);
+        // Only a refusal ends the session; a dropped connection doesn't.
+        if (err instanceof ApiError && err.status !== 0) sessionLostHandler?.();
+        return false;
+      }
+    })().finally(() => {
+      refreshing = null;
+    });
   }
+  return refreshing;
 }

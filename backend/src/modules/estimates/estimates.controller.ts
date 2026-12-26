@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { verifyOwnPassword } from "../users/users.service";
 import { z } from "zod";
 import * as estimatesService from "./estimates.service";
 import { ESTIMATE_LINE_TYPES, GST_RATES, PAYERS } from "./estimates.service";
@@ -124,7 +125,11 @@ export async function updateGst(req: Request, res: Response) {
 
 // Which payer's GST invoice: the customer's (default) or, on an accidental
 // claim, the insurance company's.
-export const generateGstInvoiceSchema = z.object({ payer: z.enum(PAYERS).optional() });
+export const generateGstInvoiceSchema = z.object({
+  payer: z.enum(PAYERS).optional(),
+  // The signed-in user's own password, asked before a GST invoice is made.
+  password: z.string().min(1, "Enter your password"),
+});
 
 export const billLineSchema = addLineSchema.extend({ payer: z.enum(PAYERS).optional() });
 
@@ -142,16 +147,19 @@ export async function removeBillLine(req: Request, res: Response) {
 export const gstInvoiceNumberSchema = z.object({
   payer: z.enum(PAYERS).optional(),
   number: z.string().trim().min(1, "Enter the invoice number"),
+  password: z.string().min(1, "Enter your password"),
 });
 
 export async function setGstInvoiceNumber(req: Request, res: Response) {
-  const { payer, number } = req.body as z.infer<typeof gstInvoiceNumberSchema>;
+  const { payer, number, password } = req.body as z.infer<typeof gstInvoiceNumberSchema>;
+  await verifyOwnPassword(req.user!.id, password);
   const estimate = await estimatesService.setGstInvoiceNumber(Number(req.params.id), payer ?? "CUSTOMER", number);
   res.json({ estimate });
 }
 
 export async function generateGstInvoice(req: Request, res: Response) {
-  const { payer } = req.body as z.infer<typeof generateGstInvoiceSchema>;
+  const { payer, password } = req.body as z.infer<typeof generateGstInvoiceSchema>;
+  await verifyOwnPassword(req.user!.id, password);
   const estimate = await estimatesService.generateGstInvoice(Number(req.params.id), payer);
   res.json({ estimate });
 }

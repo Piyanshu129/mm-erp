@@ -61,6 +61,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/dashboard/items", label: "Items", icon: Package, permission: "ITEMS" },
       { href: "/dashboard/suppliers", label: "Suppliers", icon: Truck, permission: "SUPPLIERS" },
       { href: "/dashboard/expenses", label: "Expenses", icon: Wallet, permission: "PURCHASES" },
+      { href: "/dashboard/labour-rates", label: "Labour Rates", icon: Wrench, permission: "JOB_CARDS" },
     ],
   },
   {

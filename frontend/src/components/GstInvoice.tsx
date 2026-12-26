@@ -248,17 +248,20 @@ export function GstInvoice({
     }
   }
 
-  async function generate() {
-    if (
-      !window.confirm(
-        `Generate the ${insurer ? "insurance company's " : ""}GST invoice number? After this its HSN/SAC and GST %, who pays for each line, and the estimate's lines can't be changed, and the job card can't be reopened.`
-      )
-    )
-      return;
+  // The user's own password is asked before a GST invoice is made.
+  const [askPassword, setAskPassword] = useState(false);
+  const [password, setPassword] = useState("");
+
+  async function generate(e?: FormEvent) {
+    e?.preventDefault();
+    if (!password) return;
     if (dirty && !(await save())) return;
     setSaving(true);
+    setError(null);
     try {
-      const body = await apiFetch(`/estimates/${estimate.id}/gst-invoice`, { method: "POST", body: JSON.stringify({ payer }) });
+      const body = await apiFetch(`/estimates/${estimate.id}/gst-invoice`, { method: "POST", body: JSON.stringify({ payer, password }) });
+      setAskPassword(false);
+      setPassword("");
       onUpdated(body.estimate);
       setNotice(`GST invoice ${insurer ? body.estimate.insuranceGstInvoiceNumber : body.estimate.gstInvoiceNumber} generated.`);
     } catch (err) {
@@ -281,6 +284,7 @@ export function GstInvoice({
   }
 
   const [numberDraft, setNumberDraft] = useState<string | null>(null);
+  const [numberPassword, setNumberPassword] = useState("");
   async function saveNumber(e: FormEvent) {
     e.preventDefault();
     if (numberDraft == null) return;
@@ -290,10 +294,11 @@ export function GstInvoice({
     try {
       const body = await apiFetch(`/estimates/${estimate.id}/gst-invoice-number`, {
         method: "PATCH",
-        body: JSON.stringify({ payer, number: numberDraft }),
+        body: JSON.stringify({ payer, number: numberDraft, password: numberPassword }),
       });
       onUpdated(body.estimate);
       setNumberDraft(null);
+      setNumberPassword("");
       setNotice(`Invoice number changed to ${insurer ? body.estimate.insuranceGstInvoiceNumber : body.estimate.gstInvoiceNumber}. The next GST invoice follows on from the last one made.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not change the invoice number");
@@ -385,7 +390,17 @@ export function GstInvoice({
                     className="w-56 font-mono uppercase"
                   />
                 </div>
-                <Button type="submit" size="sm" disabled={saving || !numberDraft.trim()}>
+                <div>
+                  <Label>Your password</Label>
+                  <Input
+                    type="password"
+                    autoComplete="current-password"
+                    value={numberPassword}
+                    onChange={(e) => setNumberPassword(e.target.value)}
+                    className="w-44"
+                  />
+                </div>
+                <Button type="submit" size="sm" disabled={saving || !numberDraft.trim() || !numberPassword}>
                   {saving ? "Saving..." : "Save number"}
                 </Button>
                 <Button type="button" size="sm" variant="secondary" onClick={() => setNumberDraft(null)} disabled={saving}>
@@ -549,9 +564,42 @@ export function GstInvoice({
               <Button type="button" variant="secondary" size="sm" onClick={save} disabled={saving || !dirty}>
                 {saving ? "Saving..." : dirty ? "Save GST details" : "Saved"}
               </Button>
-              <Button type="button" size="sm" onClick={generate} disabled={saving || shownLines.length === 0 || !closed}>
+              <Button type="button" size="sm" onClick={() => setAskPassword(true)} disabled={saving || shownLines.length === 0 || !closed || askPassword}>
                 <FileCheck2 className="h-4 w-4" /> Generate GST invoice number
               </Button>
+              {askPassword && (
+                <form onSubmit={generate} className="flex w-full flex-wrap items-end gap-2 rounded-md bg-amber-50 p-3">
+                  <div>
+                    <Label>Your password</Label>
+                    <Input
+                      type="password"
+                      autoFocus
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-56"
+                    />
+                  </div>
+                  <Button type="submit" size="sm" disabled={saving || !password}>
+                    {saving ? "Generating..." : "Confirm and generate"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={saving}
+                    onClick={() => {
+                      setAskPassword(false);
+                      setPassword("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <p className="w-full text-xs text-gray-700">
+                    After this the {insurer ? "insurance company's " : ""}GST invoice number is fixed: its HSN/SAC and GST %, who pays for each line and the estimate&apos;s lines can&apos;t be changed, and the job card can&apos;t be reopened.
+                  </p>
+                </form>
+              )}
               <p className="w-full text-xs text-gray-500">
                 {closed
                   ? "Until the number is generated, the invoice below is a preview."

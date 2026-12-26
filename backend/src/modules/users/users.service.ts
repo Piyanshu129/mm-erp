@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import { prisma } from "../../lib/prisma";
-import { ConflictError, NotFoundError } from "../../lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors";
 
 function shape(u: { id: number; name: string; email: string; isActive: boolean; permissions: string[]; role: { name: string } }) {
   return {
@@ -166,6 +166,14 @@ export async function setPassword(userId: number, password: string) {
 }
 
 // A user changing their own password must know the current one.
+// For actions that ask the signed-in user to confirm with their password.
+export async function verifyOwnPassword(userId: number, password: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !password || !(await bcrypt.compare(password, user.passwordHash))) {
+    throw new ForbiddenError("The password is wrong");
+  }
+}
+
 export async function changeOwnPassword(userId: number, currentPassword: string, newPassword: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new NotFoundError("User not found");
